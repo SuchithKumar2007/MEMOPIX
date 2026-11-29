@@ -98,7 +98,7 @@ export const discoverBackend = async (): Promise<void> => {
     } catch {}
 
     // Fallback: direct check on current and common local LAN IPs
-    const localIps = ['192.168.29.61', '192.168.1.3'];
+    const localIps = ['192.168.1.4', '192.168.1.3', '192.168.29.61'];
     for (const ip of localIps) {
       try {
         const probe = await fetch(`http://${ip}:5000/api/health`, { signal: AbortSignal.timeout(1000) });

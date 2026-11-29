@@ -26,7 +26,7 @@ echo  [LAPTOP] Browser opened:
 echo      ==^> http://localhost:5000
 echo.
 echo  [MOBILE - HOME WI-FI]:
-echo      ==^> http://192.168.1.3:5000
+echo      ==^> http://192.168.1.4:5000
 echo.
 echo  [MOBILE - ANYWHERE / 4G / 5G]:
 echo      ==^> Check the "MEMOPIX-Cloudflare-Tunnel" window for your

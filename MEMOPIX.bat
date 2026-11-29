@@ -26,7 +26,7 @@ echo ======================================================================
 echo                   HOW TO USE ON MOBILE (PHONE)
 echo ======================================================================
 echo  1. ON HOME WI-FI (Same network as laptop):
-echo     ==^> Open: http://192.168.1.3:5000 on your phone browser
+echo     ==^> Open: http://192.168.1.4:5000 on your phone browser
 echo.
 echo  2. ON MOBILE DATA / ANYWHERE IN THE WORLD:
 echo     ==^> Check the "MEMOPIX Mobile Tunnel" window for your
