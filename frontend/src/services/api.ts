@@ -24,9 +24,14 @@ export const getApiBase = (): string => {
       return '/api';
     }
 
-    // Running on Vercel web domain: talk directly to Render backend (avoids Vercel's 4.5MB body limit & 10s proxy timeout)
+    // Running on Vercel web domain: use saved tunnel URL or relative /api
     if (host.includes('vercel.app')) {
-      return 'https://memopix-backend.onrender.com/api';
+      const tunnel = localStorage.getItem('memopix_tunnel_url');
+      if (tunnel && tunnel.trim()) {
+        const clean = tunnel.trim().replace(/\/$/, '');
+        return clean.endsWith('/api') ? clean : `${clean}/api`;
+      }
+      return '/api';
     }
 
     // Running on native mobile APK (Android WebView / Capacitor)
@@ -45,8 +50,8 @@ export const getApiBase = (): string => {
         const t = tunnelUrl.trim();
         return t.endsWith('/api') ? t : `${t}/api`;
       }
-      // Fallback: Render cloud backend directly
-      return 'https://memopix-backend.onrender.com/api';
+      // Fallback: relative /api
+      return '/api';
     }
   }
 
@@ -159,6 +164,10 @@ api.interceptors.request.use(config => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // If sending FormData, delete Content-Type so browser sets boundary automatically
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 
@@ -255,7 +264,6 @@ export const uploadApi = {
     formData.append('chunk', chunkBlob, `part_${partNumber}`);
 
     const res = await api.post(`/uploads/${sessionId}/chunk`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 120000, // 2 minutes per 5MB chunk
       onUploadProgress: (e) => {
         if (e.total && onProgress) {
@@ -336,7 +344,6 @@ export const mediaApi = {
     }
 
     const res = await api.post('/media/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 300000,
       onUploadProgress: progressEvent => {
         if (progressEvent.total && onProgress) {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Image as ImageIcon, RefreshCw, Loader2 } from 'lucide-react';
+import { Image as ImageIcon, RefreshCw, Loader2, Upload } from 'lucide-react';
 import { MediaItem } from '../types';
 import { mediaApi } from '../services/api';
 import { MediaGrid } from '../components/MediaGrid';
@@ -154,6 +154,16 @@ export const PhotosPage: React.FC<PhotosPageProps> = ({
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {media.length} {media.length === 1 ? 'memory' : 'memories'} in timeline
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onOpenUpload}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:opacity-95 text-white font-bold text-xs rounded-xl shadow-md shadow-emerald-500/20 active:scale-95 transition-all"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload Photos</span>
+          </button>
         </div>
       </div>
 

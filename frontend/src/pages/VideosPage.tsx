@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Video, RefreshCw, Loader2 } from 'lucide-react';
+import { Video, RefreshCw, Loader2, Upload } from 'lucide-react';
 import { MediaItem } from '../types';
 import { mediaApi } from '../services/api';
 import { MediaGrid } from '../components/MediaGrid';
@@ -135,6 +135,16 @@ export const VideosPage: React.FC<VideosPageProps> = ({
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {videos.length} {videos.length === 1 ? 'video' : 'videos'} in library
           </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onOpenUpload}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-500 to-cyan-600 hover:opacity-95 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 active:scale-95 transition-all"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload Videos</span>
+          </button>
         </div>
       </div>
 
