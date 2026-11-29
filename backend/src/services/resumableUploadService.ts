@@ -2,11 +2,11 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import prisma from '../prisma.js';
-import { StorageService } from './storageService.js';
+import { StorageService, getStorageRoot } from './storageService.js';
 import { StorageQuotaService, STORAGE_LIMIT_BYTES } from './storageQuotaService.js';
 import { MediaService } from './mediaService.js';
 
-const STORAGE_ROOT = path.resolve(process.cwd(), process.env.LOCAL_STORAGE_PATH || './storage_data');
+const STORAGE_ROOT = getStorageRoot();
 const TEMP_UPLOADS_DIR = path.join(STORAGE_ROOT, 'temp', 'uploads');
 
 if (!fs.existsSync(TEMP_UPLOADS_DIR)) {
@@ -373,17 +373,7 @@ export class ResumableUploadService {
       session.mimeType
     );
 
-    // Create database Media record (metadata only - zero RAM overhead)
-    let fileBuffer: Buffer | null = null;
-    if (session.fileSize <= BigInt(15 * 1024 * 1024)) {
-      try {
-        const fullPath = StorageService.getAbsolutePath(processed.storagePath);
-        if (fs.existsSync(fullPath)) {
-          fileBuffer = fs.readFileSync(fullPath);
-        }
-      } catch {}
-    }
-
+    // Create database Media record (metadata only — binary stays on 5 TB disk storage)
     const media = await prisma.media.create({
       data: {
         ownerId: userId,
@@ -396,7 +386,7 @@ export class ResumableUploadService {
         fileHash: calculatedHash,
         storagePath: processed.storagePath,
         thumbnailPath: processed.thumbnailPath,
-        fileData: fileBuffer,
+        fileData: null,
         width: processed.width,
         height: processed.height,
         duration: null,

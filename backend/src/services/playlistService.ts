@@ -1,5 +1,5 @@
 import prisma from '../prisma.js';
-import { MediaService } from './mediaService.js';
+import { MediaService, MEDIA_METADATA_SELECT } from './mediaService.js';
 
 export class PlaylistService {
   /**
@@ -13,7 +13,7 @@ export class PlaylistService {
         tracks: {
           take: 1,
           include: {
-            media: true
+            media: { select: MEDIA_METADATA_SELECT }
           }
         }
       },
@@ -60,7 +60,7 @@ export class PlaylistService {
         tracks: {
           orderBy: { position: 'asc' },
           include: {
-            media: true
+            media: { select: MEDIA_METADATA_SELECT }
           }
         }
       }

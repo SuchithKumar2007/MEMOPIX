@@ -1,9 +1,10 @@
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { getStorageRoot } from '../services/storageService.js';
 
 // Temporary directory for streaming incoming multi-gigabyte files to disk
-const UPLOAD_TEMP_DIR = path.resolve(process.cwd(), process.env.LOCAL_STORAGE_PATH || './storage_data', 'temp');
+const UPLOAD_TEMP_DIR = path.join(getStorageRoot(), 'temp');
 if (!fs.existsSync(UPLOAD_TEMP_DIR)) {
   fs.mkdirSync(UPLOAD_TEMP_DIR, { recursive: true });
 }

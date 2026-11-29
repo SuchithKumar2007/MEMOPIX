@@ -7,15 +7,22 @@ services:
     rootDir: backend
     buildCommand: npm install && npm run build
     startCommand: node --max-old-space-size=400 dist/server.js
+    healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
-        value: "postgresql://neondb_owner:npg_1DGbWY2jaNvB@ep-cold-base-az6202eo-pooler.c-3.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&pgbouncer=true&connect_timeout=30&pool_timeout=30"
+        sync: false
       - key: JWT_SECRET
-        value: "memopix_super_secret_jwt_key_5tb_production_2026_x89a7f3"
+        generateValue: true
       - key: NODE_ENV
         value: production
       - key: FRONTEND_URL
         value: https://memopix-tau.vercel.app
+      - key: BACKEND_URL
+        value: https://memopix-backend.onrender.com
+      - key: STORAGE_DRIVER
+        value: local
+      - key: LOCAL_STORAGE_PATH
+        value: ./storage_data
       - key: STORAGE_LIMIT_BYTES
         value: "5000000000000"
       - key: JWT_EXPIRES_IN

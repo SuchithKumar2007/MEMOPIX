@@ -24,9 +24,9 @@ export const getApiBase = (): string => {
       return '/api';
     }
 
-    // Running on Vercel web domain: relative /api proxied to laptop via Cloudflare tunnel
+    // Running on Vercel web domain: talk directly to Render backend (avoids Vercel's 4.5MB body limit & 10s proxy timeout)
     if (host.includes('vercel.app')) {
-      return '/api';
+      return 'https://memopix-backend.onrender.com/api';
     }
 
     // Running on native mobile APK (Android WebView / Capacitor)
@@ -45,8 +45,8 @@ export const getApiBase = (): string => {
         const t = tunnelUrl.trim();
         return t.endsWith('/api') ? t : `${t}/api`;
       }
-      // Fallback: Vercel frontend proxies to laptop tunnel
-      return 'https://memopix-tau.vercel.app/api';
+      // Fallback: Render cloud backend directly
+      return 'https://memopix-backend.onrender.com/api';
     }
   }
 
@@ -146,7 +146,7 @@ export const API_BASE = getApiBase();
 
 const api = axios.create({
   baseURL: API_BASE,
-  timeout: 20000, // 20 seconds
+  timeout: 60000, // 60 seconds (handles Render free tier cold starts smoothly)
   headers: {
     'Content-Type': 'application/json'
   }

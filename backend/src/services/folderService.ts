@@ -1,4 +1,5 @@
 import prisma from '../prisma.js';
+import { MEDIA_METADATA_SELECT } from './mediaService.js';
 
 export class FolderService {
   /**
@@ -59,6 +60,7 @@ export class FolderService {
         children: true,
         media: {
           where: { isDeleted: false },
+          select: MEDIA_METADATA_SELECT,
           orderBy: { createdAt: 'desc' }
         }
       }

@@ -136,25 +136,7 @@ export class MediaService {
       file.mimetype
     );
 
-    // 4. Save Media Record to DB with Neon PostgreSQL persistence
-    let fileBuffer: Buffer | null = null;
-    if (file.size <= 25 * 1024 * 1024) {
-      if (file.buffer) {
-        fileBuffer = file.buffer;
-      } else if (file.path && fs.existsSync(file.path)) {
-        try {
-          fileBuffer = fs.readFileSync(file.path);
-        } catch {}
-      } else if (processed?.storagePath) {
-        try {
-          const absPath = StorageService.getAbsolutePath(processed.storagePath);
-          if (fs.existsSync(absPath)) {
-            fileBuffer = fs.readFileSync(absPath);
-          }
-        } catch {}
-      }
-    }
-
+    // 4. Save Media Metadata to PostgreSQL (physical file remains on 5 TB disk storage, keeping cloud DB tiny)
     const media = await prisma.media.create({
       data: {
         ownerId: userId,
@@ -167,7 +149,7 @@ export class MediaService {
         fileHash,
         storagePath: processed.storagePath,
         thumbnailPath: processed.thumbnailPath,
-        fileData: fileBuffer,
+        fileData: null,
         width: processed.width,
         height: processed.height,
         duration: null,

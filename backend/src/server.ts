@@ -49,6 +49,8 @@ app.use(helmet({
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
+  'https://memopix-tau.vercel.app',
+  'https://memopix-backend.onrender.com',
   process.env.FRONTEND_URL || ''
 ].filter(Boolean);
 
@@ -135,7 +137,7 @@ app.get('*', (req, res, next) => {
   res.json({
     status: 'ok',
     message: 'MEMOPIX Backend API is running.',
-    frontend: process.env.FRONTEND_URL || 'https://memopix-tas.vercel.app'
+    frontend: process.env.FRONTEND_URL || 'https://memopix-tau.vercel.app'
   });
 });
 

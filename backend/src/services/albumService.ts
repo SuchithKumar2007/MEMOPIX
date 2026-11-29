@@ -1,5 +1,5 @@
 import prisma from '../prisma.js';
-import { MediaService } from './mediaService.js';
+import { MediaService, MEDIA_METADATA_SELECT } from './mediaService.js';
 
 export class AlbumService {
   /**
@@ -14,7 +14,7 @@ export class AlbumService {
         },
         items: {
           take: 1,
-          include: { media: true }
+          include: { media: { select: MEDIA_METADATA_SELECT } }
         }
       },
       orderBy: { updatedAt: 'desc' }
@@ -86,7 +86,7 @@ export class AlbumService {
       include: {
         items: {
           include: {
-            media: true
+            media: { select: MEDIA_METADATA_SELECT }
           },
           orderBy: { addedAt: 'desc' }
         }

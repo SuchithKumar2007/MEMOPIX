@@ -317,10 +317,10 @@ export const App: React.FC = () => {
 
   const removeIdsFromAllCaches = (ids: string[]) => {
     const cacheKeys = [
-      'memopix_cache_all_media_v2',
-      'memopix_cache_photos_v2',
-      'memopix_cache_videos_v2',
-      'memopix_cache_audio_v2'
+      'memopix_cache_all_media_v3',
+      'memopix_cache_photos_v3',
+      'memopix_cache_videos_v3',
+      'memopix_cache_audio_v3'
     ];
     for (const key of cacheKeys) {
       try {
