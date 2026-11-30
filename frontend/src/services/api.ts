@@ -75,41 +75,42 @@ export const discoverBackend = async (): Promise<void> => {
       );
     if (!isNativeApp) return;
 
-    // 1. Fetch current backend info (both LAN IP and Cloudflare tunnel URL) via Vercel proxy
-    try {
-      const res = await fetch('https://memopix-tau.vercel.app/api/tunnel-url', { signal: AbortSignal.timeout(4000) });
-      if (res.ok) {
-        const data = await res.json();
-        
-        // If LAN URL is provided, test if mobile is on the same local Wi-Fi (ZERO internet bandwidth!):
-        if (data?.lanUrl) {
+    // 1. Try direct LAN IPs first (home Wi-Fi — fastest, zero internet bandwidth)
+    const localIps = ['192.168.29.61', '192.168.1.4', '192.168.1.3'];
+    for (const ip of localIps) {
+      try {
+        const probe = await fetch(`http://${ip}:5000/api/health`, { signal: AbortSignal.timeout(1500) });
+        if (probe.ok) {
+          // On same Wi-Fi — also try to get current tunnel URL from backend (for 4G fallback)
           try {
-            const probe = await fetch(`${data.lanUrl}/api/health`, { signal: AbortSignal.timeout(1500) });
-            if (probe.ok) {
-              localStorage.setItem('memopix_tunnel_url', data.lanUrl);
-              console.log('[MEMOPIX] Connected to Laptop directly over Local Wi-Fi (0 internet bandwidth):', data.lanUrl);
+            const tunnelRes = await fetch(`http://${ip}:5000/api/tunnel-url`, { signal: AbortSignal.timeout(2000) });
+            if (tunnelRes.ok) {
+              const data = await tunnelRes.json();
+              // Save LAN URL as primary (zero internet bandwidth!)
+              localStorage.setItem('memopix_tunnel_url', `http://${ip}:5000`);
+              // Also save tunnel URL for 4G fallback
+              if (data?.tunnelUrl) {
+                localStorage.setItem('memopix_tunnel_fallback_url', data.tunnelUrl);
+              }
+              console.log(`[MEMOPIX] Connected directly over Local Wi-Fi (${ip})`);
               return;
             }
           } catch {}
-        }
-
-        // If outside home Wi-Fi, use Cloudflare Tunnel URL:
-        if (data?.tunnelUrl) {
-          localStorage.setItem('memopix_tunnel_url', data.tunnelUrl);
-          console.log('[MEMOPIX] Connected via Cloudflare Tunnel:', data.tunnelUrl);
-          return;
-        }
-      }
-    } catch {}
-
-    // Fallback: direct check on current and common local LAN IPs
-    const localIps = ['192.168.1.4', '192.168.1.3', '192.168.29.61'];
-    for (const ip of localIps) {
-      try {
-        const probe = await fetch(`http://${ip}:5000/api/health`, { signal: AbortSignal.timeout(1000) });
-        if (probe.ok) {
           localStorage.setItem('memopix_tunnel_url', `http://${ip}:5000`);
           console.log(`[MEMOPIX] Connected directly over Local Wi-Fi (${ip})`);
+          return;
+        }
+      } catch {}
+    }
+
+    // 2. No LAN — check if we have a saved tunnel fallback URL (set during last Wi-Fi session)
+    const savedTunnel = localStorage.getItem('memopix_tunnel_fallback_url');
+    if (savedTunnel && savedTunnel.trim()) {
+      try {
+        const probe = await fetch(`${savedTunnel}/api/health`, { signal: AbortSignal.timeout(4000) });
+        if (probe.ok) {
+          localStorage.setItem('memopix_tunnel_url', savedTunnel);
+          console.log('[MEMOPIX] Connected via saved Cloudflare Tunnel:', savedTunnel);
           return;
         }
       } catch {}
@@ -184,9 +185,12 @@ api.interceptors.response.use(
     const isNetworkOrColdStart =
       error.code === 'ECONNABORTED' ||
       !error.response ||
-      [500, 502, 503, 504].includes(error.response?.status);
+      [500, 502, 504].includes(error.response?.status);
 
-    if (isNetworkOrColdStart && config._retryCount < MAX_RETRIES && (config.method === 'get' || !config.method)) {
+    // Only retry safe GET requests — never retry uploads (POST/PUT/PATCH) to avoid duplicate data
+    const isSafeRetry = config.method === 'get' || !config.method;
+
+    if (isNetworkOrColdStart && config._retryCount < MAX_RETRIES && isSafeRetry) {
       config._retryCount += 1;
       const delay = config._retryCount * 1500; // 1.5s, 3s backoff
       await new Promise(res => setTimeout(res, delay));
