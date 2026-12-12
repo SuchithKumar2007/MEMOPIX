@@ -28,6 +28,8 @@ export function getLocalStorageAllowedEmails(): string[] {
 export function isEphemeralCloudHost(): boolean {
   return (
     process.env.REQUIRE_BYOS_FOR_ALL === 'true' ||
+    Boolean(process.env.SPACE_ID) ||
+    Boolean(process.env.HF_SPACE_ID) ||
     Boolean(process.env.RENDER) ||
     Boolean(process.env.KOYEB_SERVICE_NAME) ||
     Boolean(process.env.KOYEB_APP_NAME) ||
