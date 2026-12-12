@@ -73,6 +73,23 @@ export const App: React.FC = () => {
 
   // Proactively ping backend to wake up cloud instance immediately on app open
   useEffect(() => {
+    // Handle BYOS OAuth redirect back from cloud storage provider
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const byosStatus = params.get('byos');
+      if (window.location.pathname === '/storage' || byosStatus) {
+        setCurrentTab('storage');
+      }
+      if (byosStatus === 'connected') {
+        success('Cloud storage connected! Uploads will now use your connected account directly.');
+        refreshStorage();
+        window.history.replaceState({}, '', '/');
+      } else if (byosStatus === 'error') {
+        error(params.get('message') || 'Failed to connect cloud storage.');
+        window.history.replaceState({}, '', '/');
+      }
+    } catch {}
+
     // On mobile APK, discover current tunnel URL from laptop
     discoverBackend().catch(() => {});
     try {

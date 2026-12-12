@@ -63,7 +63,7 @@ router.get('/google', (req: Request, res: Response, next: NextFunction) => {
           <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
         </svg>
         <h1>Sign in with Google</h1>
-        <p class="subtitle">Choose an account to continue to <strong>MEMOPIX 5 TB Cloud</strong></p>
+        <p class="subtitle">Choose an account to continue to <strong>MEMOPIX Private Cloud</strong></p>
 
         <div class="account-list">
           <a href="/api/auth/google/mock?name=Suchith&email=suchith@gmail.com" class="account-btn">
@@ -74,7 +74,7 @@ router.get('/google', (req: Request, res: Response, next: NextFunction) => {
                 <div class="email">suchith@gmail.com</div>
               </div>
             </div>
-            <span class="badge">5 TB</span>
+            <span class="badge">900 GB Cap</span>
           </a>
         </div>
 
@@ -88,7 +88,7 @@ router.get('/google', (req: Request, res: Response, next: NextFunction) => {
         </form>
 
         <p class="footer-note">
-          5 TB Private Cloud Storage automatically provisioned upon sign in.
+          Per-user storage quota up to 900 GB (actual available space depends on connected storage provider).
         </p>
       </div>
     </body>

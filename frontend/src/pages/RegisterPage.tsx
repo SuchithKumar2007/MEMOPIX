@@ -59,7 +59,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
         confirmPassword,
         terms: agreeTerms
       });
-      success('Account created with 5 TB Storage Quota!');
+      success('Account created! Max per-user quota is 900 GB.');
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'An account with this email already exists.');
     } finally {
@@ -82,7 +82,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onNavigate }) => {
           </h1>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-50 dark:bg-brand-950/60 border border-brand-200 dark:border-brand-800 rounded-full text-brand-600 dark:text-brand-300 text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Includes 5 TB Private Cloud Storage</span>
+            <span>Up to 900 GB per-user quota (provider dependent)</span>
           </div>
         </div>
 

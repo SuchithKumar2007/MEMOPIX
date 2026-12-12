@@ -101,7 +101,7 @@ export const SelectSongsModal: React.FC<SelectSongsModalProps> = ({
                 Add Songs to "{playlistTitle}"
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Select audio tracks from your 5 TB private library
+                Select audio tracks from your private library
               </p>
             </div>
           </div>

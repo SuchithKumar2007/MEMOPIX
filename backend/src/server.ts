@@ -27,6 +27,7 @@ import folderRoutes from './routes/folderRoutes.js';
 import playlistRoutes from './routes/playlistRoutes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { MediaService } from './services/mediaService.js';
+import { STORAGE_LIMIT_BYTES } from './services/storageQuotaService.js';
 import prisma from './prisma.js';
 import passport from 'passport';
 import { setupGoogleStrategy } from './config/googleStrategy.js';
@@ -95,7 +96,7 @@ app.get('/api/health', async (_req, res) => {
       db: 'connected (Neon PostgreSQL)',
       app: 'MEMOPIX Private Cloud',
       version: '1.0.0',
-      quota: '5 TB (5,000,000,000,000 bytes)',
+      quota: '900 GB max per user (900,000,000,000 bytes; depends on connected provider)',
       timestamp: new Date().toISOString()
     });
   } catch (err: any) {
@@ -104,7 +105,7 @@ app.get('/api/health', async (_req, res) => {
       db: 'waking_up',
       app: 'MEMOPIX Private Cloud',
       version: '1.0.0',
-      quota: '5 TB (5,000,000,000,000 bytes)',
+      quota: '900 GB max per user (900,000,000,000 bytes; depends on connected provider)',
       timestamp: new Date().toISOString()
     });
   }
@@ -248,7 +249,7 @@ async function syncDatabaseUsers() {
             storageUsage: {
               create: {
                 usedBytes: BigInt(0),
-                limitBytes: BigInt('5000000000000')
+                limitBytes: STORAGE_LIMIT_BYTES
               }
             }
           }
@@ -268,6 +269,14 @@ async function syncDatabaseUsers() {
       console.warn(`[SYNC WARNING] Failed syncing user ${u.email}:`, e?.message);
     }
   }
+
+  // Ensure existing user quotas never exceed the 900 GB per-user cap
+  try {
+    await prisma.storageUsage.updateMany({
+      where: { limitBytes: { gt: STORAGE_LIMIT_BYTES } },
+      data: { limitBytes: STORAGE_LIMIT_BYTES }
+    });
+  } catch {}
 
   // Remove Alex Morgan if present
   try {
@@ -310,7 +319,7 @@ if (process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`====================================================`);
     console.log(` MEMOPIX BACKEND RUNNING ON http://localhost:${PORT}`);
-    console.log(` Storage Quota: 5 TB (5,000,000,000,000 bytes)`);
+    console.log(` Storage Quota Cap: 900 GB per user (900,000,000,000 bytes)`);
     console.log(` Environment: ${process.env.NODE_ENV || 'development'}`);
     console.log(`====================================================`);
   });

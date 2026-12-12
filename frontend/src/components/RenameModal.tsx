@@ -57,7 +57,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({
                 Rename File
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Change the filename in your 5 TB cloud
+                Change the filename in your cloud library
               </p>
             </div>
           </div>

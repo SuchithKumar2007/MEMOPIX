@@ -65,7 +65,7 @@ export const ProfileMenu: React.FC<ProfileMenuProps> = ({ onNavigate }) => {
             </div>
 
             <div className="mt-3 py-1.5 px-2.5 bg-gray-50 dark:bg-[#1A2234] rounded-xl flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-300">
-              <span>Quota: 5 TB</span>
+              <span>Cap: {storage?.formattedMemopixLimit || '900 GB'}</span>
               <span className="text-brand-600 dark:text-brand-400">{storage?.formattedUsed || '0 B'} used</span>
             </div>
           </div>

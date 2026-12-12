@@ -1,12 +1,27 @@
 import prisma from '../prisma.js';
+import { getActiveProviderQuota, isEphemeralCloudHost, isLocalStorageAllowedForUser } from './storageProviders/index.js';
 
-export const STORAGE_LIMIT_BYTES = BigInt(process.env.STORAGE_LIMIT_BYTES || '5000000000000'); // 5 TB = 5,000,000,000,000 bytes
+export const STORAGE_LIMIT_BYTES = BigInt(process.env.STORAGE_LIMIT_BYTES || '900000000000'); // 900 GB = 900,000,000,000 bytes
 
 export interface StorageUsageStats {
   usedBytes: number;
   limitBytes: number;
   remainingBytes: number;
   percentageUsed: number;
+  memopixLimitBytes: number;
+  memopixRemainingBytes: number;
+  activeProvider: 'local' | 'google_drive';
+  localStorageAllowed: boolean;
+  requiresByosConnection: boolean;
+  providerLabel: string;
+  providerAccountEmail: string | null;
+  providerVerified: boolean;
+  providerTotalBytes: number | null;
+  providerUsedBytes: number | null;
+  providerRemainingBytes: number | null;
+  hasFull900GB: boolean;
+  supportsDirectUpload: boolean;
+  quotaNotice: string;
   photosBytes: number;
   videosBytes: number;
   audioBytes: number;
@@ -18,12 +33,15 @@ export interface StorageUsageStats {
   formattedUsed: string;
   formattedLimit: string;
   formattedRemaining: string;
+  formattedMemopixLimit: string;
+  formattedProviderTotal: string | null;
+  formattedProviderRemaining: string | null;
 }
 
 export function formatBytes(bytes: number | bigint): string {
   const num = typeof bytes === 'bigint' ? Number(bytes) : bytes;
-  if (num === 0) return '0 B';
-  const k = 1000; // Decimal standard for storage: 5 TB = 5000 GB = 5000000 MB
+  if (num <= 0) return '0 B';
+  const k = 1000; // Decimal standard: 900 GB = 900,000,000,000 bytes
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   const i = Math.floor(Math.log(num) / Math.log(k));
   const val = num / Math.pow(k, i);
@@ -32,7 +50,7 @@ export function formatBytes(bytes: number | bigint): string {
 
 export class StorageQuotaService {
   /**
-   * Initializes or fetches a user's storage quota record
+   * Initializes or fetches a user's isolated storage quota record (max 900 GB per user).
    */
   static async getOrCreateStorageRecord(userId: string) {
     let record = await prisma.storageUsage.findUnique({
@@ -47,34 +65,111 @@ export class StorageQuotaService {
           limitBytes: STORAGE_LIMIT_BYTES
         }
       });
+    } else if (record.limitBytes > STORAGE_LIMIT_BYTES) {
+      // Enforce maximum 900 GB per registered user
+      record = await prisma.storageUsage.update({
+        where: { userId },
+        data: { limitBytes: STORAGE_LIMIT_BYTES }
+      });
     }
 
     return record;
   }
 
   /**
-   * Checks if an incoming upload of `fileSizeBytes` will fit within the 5 TB limit
+   * Checks if an incoming upload fits within BOTH the user's 900 GB MEMOPIX quota
+   * and their connected storage provider's verified available capacity.
    */
-  static async checkUploadAllowed(userId: string, incomingFileSizeBytes: number | bigint): Promise<{
+  static async checkUploadAllowed(
+    userId: string,
+    incomingFileSizeBytes: number | bigint,
+    reservedBytes: number | bigint = BigInt(0)
+  ): Promise<{
     allowed: boolean;
+    reason?: 'byos_required' | 'memopix_quota_exceeded' | 'provider_quota_exceeded';
+    message?: string;
     currentUsed: bigint;
     limit: bigint;
     remaining: bigint;
     required: bigint;
   }> {
-    const record = await this.getOrCreateStorageRecord(userId);
+    const [record, providerQuota, localStorageAllowed] = await Promise.all([
+      this.getOrCreateStorageRecord(userId),
+      getActiveProviderQuota(userId),
+      isLocalStorageAllowedForUser(userId)
+    ]);
     const incomingBigInt = BigInt(incomingFileSizeBytes);
-    const limit = record.limitBytes;
+    const reservedBigInt = BigInt(reservedBytes);
     const currentUsed = record.usedBytes;
-    const remaining = limit > currentUsed ? limit - currentUsed : BigInt(0);
 
-    const allowed = (currentUsed + incomingBigInt) <= limit;
+    const requiresByosConnection = !localStorageAllowed && providerQuota.provider === 'local';
+    if (requiresByosConnection) {
+      const msg = isEphemeralCloudHost()
+        ? 'Connect your own Google Drive in the Storage page before uploading. Cloud server storage does not retain local disk files.'
+        : 'Connect your own Google Drive in the Storage page before uploading. Local server storage is reserved for the account owner.';
+      return {
+        allowed: false,
+        reason: 'byos_required',
+        message: msg,
+        currentUsed,
+        limit: BigInt(0),
+        remaining: BigInt(0),
+        required: incomingBigInt
+      };
+    }
+
+    const memopixLimit = record.limitBytes > STORAGE_LIMIT_BYTES ? STORAGE_LIMIT_BYTES : record.limitBytes;
+    const memopixRemaining = memopixLimit > currentUsed + reservedBigInt
+      ? memopixLimit - currentUsed - reservedBigInt
+      : BigInt(0);
+
+    if (currentUsed + reservedBigInt + incomingBigInt > memopixLimit) {
+      return {
+        allowed: false,
+        reason: 'memopix_quota_exceeded',
+        message: `Storage quota exceeded. Your 900 GB account limit only has ${formatBytes(memopixRemaining)} remaining.`,
+        currentUsed,
+        limit: memopixLimit,
+        remaining: memopixRemaining,
+        required: incomingBigInt
+      };
+    }
+
+    // Check connected provider's real available storage if verified
+    if (providerQuota.isVerified && providerQuota.providerRemainingBytes !== null) {
+      const providerRemaining = BigInt(providerQuota.providerRemainingBytes);
+      const effectiveRemaining = memopixRemaining < providerRemaining ? memopixRemaining : providerRemaining;
+      const effectiveLimit =
+        providerQuota.providerTotalBytes !== null && BigInt(providerQuota.providerTotalBytes) < memopixLimit
+          ? BigInt(providerQuota.providerTotalBytes)
+          : memopixLimit;
+
+      if (reservedBigInt + incomingBigInt > providerRemaining) {
+        return {
+          allowed: false,
+          reason: 'provider_quota_exceeded',
+          message: `${providerQuota.providerLabel} only has ${formatBytes(providerRemaining)} of actual free space remaining, which cannot fit this upload.`,
+          currentUsed,
+          limit: effectiveLimit,
+          remaining: effectiveRemaining,
+          required: incomingBigInt
+        };
+      }
+
+      return {
+        allowed: true,
+        currentUsed,
+        limit: effectiveLimit,
+        remaining: effectiveRemaining,
+        required: incomingBigInt
+      };
+    }
 
     return {
-      allowed,
+      allowed: true,
       currentUsed,
-      limit,
-      remaining,
+      limit: memopixLimit,
+      remaining: memopixRemaining,
       required: incomingBigInt
     };
   }
@@ -95,18 +190,11 @@ export class StorageQuotaService {
   }
 
   /**
-   * Recalculates storage usage directly from the user's media database records
+   * Recalculates storage usage strictly for this userId from their Media rows
    */
   static async recalculateUsage(userId: string): Promise<bigint> {
-    const SUCHITH_FAMILY_IDS = [
-      '2899f01c-bfe0-4114-9850-7782ab86a6af',
-      '3b0e7cf6-9a50-4dfe-ae3e-f8ff6ecd7e78',
-      '7e43e689-641d-4514-adec-372cc9f83ed3'
-    ];
-    const targetOwner = SUCHITH_FAMILY_IDS.includes(userId) ? { in: SUCHITH_FAMILY_IDS } : userId;
-
     const allUserMedia = await prisma.media.findMany({
-      where: { ownerId: targetOwner },
+      where: { ownerId: userId },
       select: { fileSize: true }
     });
 
@@ -123,7 +211,8 @@ export class StorageQuotaService {
         limitBytes: STORAGE_LIMIT_BYTES
       },
       update: {
-        usedBytes: total
+        usedBytes: total,
+        limitBytes: STORAGE_LIMIT_BYTES
       }
     });
 
@@ -131,21 +220,14 @@ export class StorageQuotaService {
   }
 
   /**
-   * Returns a comprehensive breakdown of user storage
+   * Returns an isolated, provider-truthful storage breakdown for a user
    */
-  static async getUsageStats(userId: string): Promise<StorageUsageStats> {
+  static async getUsageStats(userId: string, forceRefreshProvider = false): Promise<StorageUsageStats> {
     const record = await this.getOrCreateStorageRecord(userId);
-    
-    const SUCHITH_FAMILY_IDS = [
-      '2899f01c-bfe0-4114-9850-7782ab86a6af',
-      '3b0e7cf6-9a50-4dfe-ae3e-f8ff6ecd7e78',
-      '7e43e689-641d-4514-adec-372cc9f83ed3'
-    ];
-    const targetOwner = SUCHITH_FAMILY_IDS.includes(userId) ? { in: SUCHITH_FAMILY_IDS } : userId;
 
-    // Fetch all active and non-deleted media for breakdown
+    // Always track strictly per userId
     const media = await prisma.media.findMany({
-      where: { ownerId: targetOwner, isDeleted: false },
+      where: { ownerId: userId, isDeleted: false },
       select: { mimeType: true, fileSize: true }
     });
 
@@ -174,15 +256,83 @@ export class StorageQuotaService {
     }
 
     const usedBytes = Number(record.usedBytes);
-    const limitBytes = Number(record.limitBytes);
-    const remainingBytes = Math.max(0, limitBytes - usedBytes);
-    const percentageUsed = Number(((usedBytes / limitBytes) * 100).toFixed(2));
+    const memopixLimitBytes = Number(record.limitBytes > STORAGE_LIMIT_BYTES ? STORAGE_LIMIT_BYTES : record.limitBytes);
+    const memopixRemainingBytes = Math.max(0, memopixLimitBytes - usedBytes);
+
+    const [providerQuota, localStorageAllowed] = await Promise.all([
+      getActiveProviderQuota(userId, forceRefreshProvider),
+      isLocalStorageAllowedForUser(userId)
+    ]);
+
+    const requiresByosConnection = !localStorageAllowed && providerQuota.provider === 'local';
+
+    const effectiveLimitBytes = requiresByosConnection
+      ? 0
+      : providerQuota.isVerified && providerQuota.providerTotalBytes !== null
+        ? Math.min(memopixLimitBytes, providerQuota.providerTotalBytes)
+        : memopixLimitBytes;
+
+    const effectiveRemainingBytes = requiresByosConnection
+      ? 0
+      : providerQuota.isVerified && providerQuota.providerRemainingBytes !== null
+        ? Math.min(memopixRemainingBytes, providerQuota.providerRemainingBytes)
+        : memopixRemainingBytes;
+
+    const hasFull900GB = requiresByosConnection
+      ? false
+      : Boolean(
+          providerQuota.isVerified &&
+          providerQuota.providerTotalBytes !== null &&
+          providerQuota.providerTotalBytes >= memopixLimitBytes
+        );
+
+    const percentageUsed = effectiveLimitBytes > 0
+      ? Number(Math.min(100, (usedBytes / effectiveLimitBytes) * 100).toFixed(2))
+      : 0;
+
+    let quotaNotice = '';
+    if (requiresByosConnection) {
+      quotaNotice = isEphemeralCloudHost()
+        ? `Connect your own Google Drive in the Storage page before uploading (max ${formatBytes(memopixLimitBytes)} per-user cap; cloud server does not retain local disk files).`
+        : `Connect your own Google Drive in the Storage page before uploading (max ${formatBytes(memopixLimitBytes)} per-user cap; local server disk is reserved for the server owner).`;
+    } else if (providerQuota.provider === 'google_drive') {
+      if (providerQuota.isVerified && providerQuota.providerTotalBytes !== null) {
+        quotaNotice = hasFull900GB
+          ? `Connected Google Drive provides ${formatBytes(providerQuota.providerTotalBytes)} (MEMOPIX cap: ${formatBytes(memopixLimitBytes)}).`
+          : `Connected Google Drive provides ${formatBytes(providerQuota.providerTotalBytes)} (${formatBytes(providerQuota.providerRemainingBytes || 0)} free). Uploads are bounded by your actual Google Drive space and the ${formatBytes(memopixLimitBytes)} MEMOPIX limit.`;
+      } else {
+        quotaNotice = `Connected Google Drive capacity could not be verified. MEMOPIX account cap is ${formatBytes(memopixLimitBytes)}.`;
+      }
+    } else if (providerQuota.isVerified && providerQuota.providerTotalBytes !== null) {
+      quotaNotice = hasFull900GB
+        ? `Host disk supplies ${formatBytes(providerQuota.providerTotalBytes)} total (${formatBytes(providerQuota.providerRemainingBytes || 0)} free); MEMOPIX user cap is ${formatBytes(memopixLimitBytes)}.`
+        : `Host disk supplies ${formatBytes(providerQuota.providerTotalBytes)} total (${formatBytes(providerQuota.providerRemainingBytes || 0)} free), which is smaller than the ${formatBytes(memopixLimitBytes)} maximum per-user cap.`;
+    } else {
+      quotaNotice = `Maximum MEMOPIX quota is ${formatBytes(memopixLimitBytes)}, but actual storage capacity depends on your connected storage provider or host disk.`;
+    }
+
+    const providerLabel = requiresByosConnection ? 'No Cloud Connected' : providerQuota.providerLabel;
+    const providerVerified = requiresByosConnection ? true : providerQuota.isVerified;
 
     return {
       usedBytes,
-      limitBytes,
-      remainingBytes,
+      limitBytes: effectiveLimitBytes,
+      remainingBytes: effectiveRemainingBytes,
       percentageUsed,
+      memopixLimitBytes,
+      memopixRemainingBytes,
+      activeProvider: providerQuota.provider,
+      localStorageAllowed,
+      requiresByosConnection,
+      providerLabel,
+      providerAccountEmail: requiresByosConnection ? null : providerQuota.accountEmail,
+      providerVerified,
+      providerTotalBytes: requiresByosConnection ? null : providerQuota.providerTotalBytes,
+      providerUsedBytes: requiresByosConnection ? null : providerQuota.providerUsedBytes,
+      providerRemainingBytes: requiresByosConnection ? null : providerQuota.providerRemainingBytes,
+      hasFull900GB,
+      supportsDirectUpload: requiresByosConnection ? false : providerQuota.supportsDirectUpload,
+      quotaNotice,
       photosBytes,
       videosBytes,
       audioBytes,
@@ -192,8 +342,11 @@ export class StorageQuotaService {
       totalVideos,
       totalAudio,
       formattedUsed: formatBytes(usedBytes),
-      formattedLimit: formatBytes(limitBytes),
-      formattedRemaining: formatBytes(remainingBytes)
+      formattedLimit: requiresByosConnection ? '0 B' : formatBytes(effectiveLimitBytes),
+      formattedRemaining: requiresByosConnection ? '0 B' : formatBytes(effectiveRemainingBytes),
+      formattedMemopixLimit: formatBytes(memopixLimitBytes),
+      formattedProviderTotal: !requiresByosConnection && providerQuota.providerTotalBytes !== null ? formatBytes(providerQuota.providerTotalBytes) : null,
+      formattedProviderRemaining: !requiresByosConnection && providerQuota.providerRemainingBytes !== null ? formatBytes(providerQuota.providerRemainingBytes) : null
     };
   }
 }

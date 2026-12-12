@@ -168,4 +168,78 @@ export class ResumableUploadController {
       next(error);
     }
   }
+
+  /**
+   * POST /api/uploads/direct/init
+   */
+  static async initiateDirect(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+
+      const { fileName, fileSize, mimeType, fileHash, folderId, deviceInfo, forceDuplicate } = req.body;
+      if (!fileName || !fileSize) {
+        res.status(400).json({ success: false, message: 'Missing required fields: fileName and fileSize.' });
+        return;
+      }
+
+      let origin = req.headers.origin ? String(req.headers.origin) : undefined;
+      if (!origin && req.headers.referer) {
+        try {
+          origin = new URL(String(req.headers.referer)).origin;
+        } catch {}
+      }
+      const result = await ResumableUploadService.initiateDirectUpload(req.user.id, {
+        fileName: String(fileName),
+        fileSize: Number(fileSize),
+        mimeType: String(mimeType || 'application/octet-stream'),
+        fileHash: fileHash ? String(fileHash) : undefined,
+        folderId: folderId ? String(folderId) : undefined,
+        deviceInfo: deviceInfo ? String(deviceInfo) : undefined,
+        forceDuplicate: forceDuplicate === true || forceDuplicate === 'true',
+        origin
+      });
+
+      res.status(result.duplicateDetected ? 200 : 201).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/uploads/direct/complete
+   */
+  static async completeDirect(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+
+      const { sessionId, cloudFileId, thumbnailDataUrl } = req.body;
+      if (!sessionId || !cloudFileId) {
+        res.status(400).json({ success: false, message: 'Missing required fields: sessionId and cloudFileId.' });
+        return;
+      }
+
+      const result = await ResumableUploadService.completeDirectUpload(
+        req.user.id,
+        String(sessionId),
+        String(cloudFileId),
+        typeof thumbnailDataUrl === 'string' ? thumbnailDataUrl : undefined
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }

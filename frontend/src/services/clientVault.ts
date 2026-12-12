@@ -162,11 +162,11 @@ const DEFAULT_ALBUMS: Album[] = [
   }
 ];
 
-const FIVE_TB = 5000000000000;
+const NINE_HUNDRED_GB = 900000000000;
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
-  const k = 1024;
+  const k = 1000;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`;
@@ -257,12 +257,12 @@ export const clientVault = {
     }
 
     const usedBytes = photosBytes + videosBytes + audioBytes + otherBytes;
-    const remainingBytes = Math.max(0, FIVE_TB - usedBytes);
-    const percentageUsed = (usedBytes / FIVE_TB) * 100;
+    const remainingBytes = Math.max(0, NINE_HUNDRED_GB - usedBytes);
+    const percentageUsed = (usedBytes / NINE_HUNDRED_GB) * 100;
 
     return {
       usedBytes,
-      limitBytes: FIVE_TB,
+      limitBytes: NINE_HUNDRED_GB,
       remainingBytes,
       percentageUsed,
       photosBytes,
@@ -274,7 +274,7 @@ export const clientVault = {
       totalVideos,
       totalAudio,
       formattedUsed: formatBytes(usedBytes),
-      formattedLimit: '5.00 TB',
+      formattedLimit: '900.00 GB',
       formattedRemaining: formatBytes(remainingBytes)
     };
   },

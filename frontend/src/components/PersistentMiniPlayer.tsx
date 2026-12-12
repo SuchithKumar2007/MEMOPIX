@@ -863,7 +863,7 @@ export const PersistentMiniPlayer: React.FC = () => {
                   <div className="flex items-center justify-center gap-2 mt-1">
                     <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-cyan-300 bg-cyan-500/10 border border-cyan-500/25 px-3 py-0.5 rounded-full shadow-[0_0_12px_rgba(6,182,212,0.2)]">
                       <Sparkles className="w-3 h-3 text-cyan-400" />
-                      5 TB Audiophile Cloud · Cyber Hi-Fi Master
+                      MEMOPIX Audiophile Cloud · Cyber Hi-Fi Master
                     </span>
                   </div>
                 </div>

@@ -1,4 +1,4 @@
-import { uploadApi, mediaApi } from './api';
+import { uploadApi, mediaApi, storageApi } from './api';
 import { UploadQueueItem } from '../types';
 
 const DB_NAME = 'memopix_resumable_db';
@@ -347,6 +347,180 @@ class ResumableUploader {
     }
   }
 
+  private async createLightweightThumbnail(file: File): Promise<string | undefined> {
+    if (!file.type.startsWith('image/') || file.size > 40 * 1024 * 1024) return undefined;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 360;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        return undefined;
+      }
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close();
+      const dataUrl = canvas.toDataURL('image/webp', 0.78);
+      return dataUrl.length <= 240 * 1024 ? dataUrl : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private putDirectChunk(
+    uploadUrl: string,
+    chunk: Blob,
+    start: number,
+    end: number,
+    totalSize: number,
+    signal: AbortSignal,
+    onProgress: (loadedBytes: number) => void
+  ): Promise<{ status: number; data: any }> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', uploadUrl, true);
+      if (totalSize > 0) {
+        xhr.setRequestHeader('Content-Range', `bytes ${start}-${end - 1}/${totalSize}`);
+      }
+
+      const onAbort = () => xhr.abort();
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          onProgress(ev.loaded);
+        }
+      };
+
+      xhr.onload = () => {
+        signal.removeEventListener('abort', onAbort);
+        let parsed: any = null;
+        try {
+          if (xhr.responseText) parsed = JSON.parse(xhr.responseText);
+        } catch {}
+
+        if (xhr.status === 200 || xhr.status === 201 || xhr.status === 308) {
+          resolve({ status: xhr.status, data: parsed });
+        } else {
+          reject(new Error(`Direct cloud upload failed with status ${xhr.status}`));
+        }
+      };
+
+      xhr.onerror = () => {
+        signal.removeEventListener('abort', onAbort);
+        reject(new Error('Network error during direct cloud upload.'));
+      };
+
+      xhr.onabort = () => {
+        signal.removeEventListener('abort', onAbort);
+        reject(new Error('Upload aborted'));
+      };
+
+      xhr.send(chunk);
+    });
+  }
+
+  private async uploadViaDirectProvider(item: UploadQueueItem, file: File): Promise<boolean> {
+    const initRes = await uploadApi.initDirect({
+      fileName: item.fileName,
+      fileSize: item.fileSize,
+      mimeType: item.mimeType,
+      folderId: item.folderId,
+      deviceInfo: navigator.userAgent
+    });
+
+    if (initRes.data?.duplicateDetected) {
+      item.status = 'duplicate';
+      item.duplicateInfo = initRes.data.existingMedia;
+      item.error = 'Duplicate file detected';
+      this.notify();
+      return true;
+    }
+
+    const { sessionId, uploadUrl, chunkSize: serverChunkSize } = initRes.data;
+    item.sessionId = sessionId;
+    const chunkSize = serverChunkSize || 5 * 1024 * 1024;
+    const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+
+    const controller = new AbortController();
+    this.abortControllers.set(item.id, controller);
+
+    let cloudFileId: string | null = null;
+    let uploadedBytes = 0;
+    let lastSpeedCalcTime = Date.now();
+    let bytesInInterval = 0;
+
+    for (let partIndex = 0; partIndex < totalChunks; partIndex++) {
+      const liveStatus = this.items.get(item.id)?.status;
+      if (liveStatus === 'paused' || liveStatus === 'error') {
+        return true;
+      }
+
+      const start = partIndex * chunkSize;
+      const end = Math.min(start + chunkSize, file.size);
+      const chunkBlob = file.slice(start, end);
+
+      const res = await this.putDirectChunk(
+        uploadUrl,
+        chunkBlob,
+        start,
+        end,
+        file.size,
+        controller.signal,
+        (loaded) => {
+          const currentBytes = uploadedBytes + loaded;
+          item.progress = file.size > 0 ? Math.min(99, Math.round((currentBytes / file.size) * 100)) : 99;
+          item.uploadedBytes = currentBytes;
+
+          const now = Date.now();
+          const deltaMs = now - lastSpeedCalcTime;
+          if (deltaMs >= 1000) {
+            const bytesSec = (bytesInInterval / deltaMs) * 1000;
+            item.speed = Math.round(bytesSec);
+            item.eta = bytesSec > 0 ? Math.round((file.size - currentBytes) / bytesSec) : 0;
+            lastSpeedCalcTime = now;
+            bytesInInterval = 0;
+          } else {
+            bytesInInterval += loaded;
+          }
+          this.notify();
+        }
+      );
+
+      uploadedBytes = end;
+      if (res.data?.id) {
+        cloudFileId = res.data.id;
+      }
+    }
+
+    this.abortControllers.delete(item.id);
+
+    if (!cloudFileId) {
+      throw new Error('Cloud storage did not return a file ID after upload.');
+    }
+
+    const thumbnailDataUrl = await this.createLightweightThumbnail(file);
+    await uploadApi.completeDirect({
+      sessionId,
+      cloudFileId,
+      thumbnailDataUrl
+    });
+
+    item.progress = 100;
+    item.status = 'completed';
+    item.speed = 0;
+    item.eta = 0;
+    item.uploadedBytes = file.size;
+    await this.removeFromDb(item.id).catch(() => {});
+    this.notify();
+    return true;
+  }
+
   private async uploadItem(item: UploadQueueItem) {
     const file = this.activeFiles.get(item.id);
     if (!file || file.size === 0) {
@@ -360,7 +534,33 @@ class ResumableUploader {
     item.error = undefined;
     this.notify();
 
-    // Fast direct single-stream upload for files <= 25MB (photos, music, audio, short videos)
+    // Check if user has a BYOS direct-upload provider connected (e.g. Google Drive)
+    try {
+      const provRes = await storageApi.getProviders();
+      const activeQuota = provRes?.data?.activeQuota;
+      if (activeQuota?.supportsDirectUpload) {
+        await this.uploadViaDirectProvider(item, file);
+        return;
+      }
+    } catch (directErr: any) {
+      if (this.items.get(item.id)?.status === 'paused') return;
+      const status = directErr?.response?.status;
+      if (status === 413 || status === 403) {
+        item.status = 'error';
+        item.error = directErr.response?.data?.message || (status === 403 ? 'Cloud storage connection required.' : 'Storage quota exceeded.');
+        this.notify();
+        return;
+      }
+      // If direct provider failed unexpectedly during transfer, surface error clearly
+      if (item.sessionId) {
+        item.status = 'error';
+        item.error = directErr?.response?.data?.message || directErr?.message || 'Direct cloud upload failed.';
+        this.notify();
+        return;
+      }
+    }
+
+    // Fast direct single-stream upload to local server for files <= 25MB
     if (file.size <= 25 * 1024 * 1024 && !item.sessionId) {
       try {
         const res = await mediaApi.upload(
@@ -390,6 +590,13 @@ class ResumableUploader {
         this.notify();
         return;
       } catch (directErr: any) {
+        const status = directErr?.response?.status;
+        if (status === 413 || status === 403) {
+          item.status = 'error';
+          item.error = directErr.response?.data?.message || (status === 403 ? 'Cloud storage connection required.' : 'Storage quota exceeded.');
+          this.notify();
+          return;
+        }
         console.warn('[DirectUploadFallback] Direct upload failed, falling back to chunked:', directErr);
       }
     }
@@ -508,8 +715,9 @@ class ResumableUploader {
             });
           } catch (err: any) {
             lastError = err.response?.data?.message || err.message || 'Network interruption';
-            if (err.response?.status === 413) {
-              // Quota exceeded: do not retry
+            const status = err.response?.status;
+            if (status === 413 || status === 403) {
+              // Quota exceeded or BYOS required: do not retry
               item.status = 'error';
               item.error = lastError;
               this.notify();

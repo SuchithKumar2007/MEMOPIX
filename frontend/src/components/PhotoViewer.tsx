@@ -637,7 +637,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
                 <p className="text-xs text-white/50 mb-1">Privacy & Storage</p>
                 <div className="flex items-center gap-2 text-emerald-400 text-xs font-medium mt-1">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  Encrypted 5 TB Cloud Storage
+                  Private Cloud Storage
                 </div>
               </div>
             </div>

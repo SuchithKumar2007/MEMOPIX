@@ -21,7 +21,7 @@ const ALLOWED_MIMES = [
   'image/svg+xml',
   'image/bmp',
   'image/tiff',
-  // Videos (MP4 and other formats — NO PER-FILE LIMIT, bounded only by 5 TB quota)
+  // Videos (MP4 and other formats — bounded by per-user 900 GB quota & provider space)
   'video/mp4',
   'video/quicktime',
   'video/webm',
@@ -58,8 +58,8 @@ const storage = multer.diskStorage({
 export const uploadMiddleware = multer({
   storage,
   limits: {
-    // 5 TB total quota check enforced at service layer
-    fileSize: 5000000000000
+    // 900 GB max per-user quota check enforced at service layer
+    fileSize: 900000000000
   },
   fileFilter: (_req, _file, cb) => {
     // Accept all user uploads: photos, videos, audio, documents, and folder files

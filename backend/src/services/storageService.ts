@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 import { generateSignedMediaToken } from '../utils/token.js';
+import { getCloudProvider } from './storageProviders/index.js';
 
 export const getStorageRoot = (): string => {
   if (process.env.RENDER_DISK_PATH && fs.existsSync(process.env.RENDER_DISK_PATH)) {
@@ -135,12 +136,38 @@ export class StorageService {
    */
   static async deleteFile(relativePath: string): Promise<void> {
     try {
+      if (!relativePath || relativePath.startsWith('gdrive://')) return;
       const fullPath = this.getAbsolutePath(relativePath);
       if (fs.existsSync(fullPath)) {
         await fs.promises.unlink(fullPath);
       }
     } catch (err) {
       console.warn('Error deleting physical file:', err);
+    }
+  }
+
+  /**
+   * Deletes a media item's binary object from either its connected BYOS cloud provider or local disk,
+   * plus any cached local thumbnail.
+   */
+  static async deleteMediaObjects(media: {
+    ownerId: string;
+    storageProvider?: string | null;
+    cloudFileId?: string | null;
+    storagePath: string;
+    thumbnailPath?: string | null;
+  }): Promise<void> {
+    if (media.storageProvider && media.storageProvider !== 'local' && media.cloudFileId) {
+      const provider = getCloudProvider(media.storageProvider);
+      if (provider) {
+        await provider.deleteFile(media.ownerId, media.cloudFileId);
+      }
+    } else {
+      await this.deleteFile(media.storagePath);
+    }
+
+    if (media.thumbnailPath) {
+      await this.deleteFile(media.thumbnailPath);
     }
   }
 }

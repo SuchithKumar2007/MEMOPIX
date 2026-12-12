@@ -16,6 +16,8 @@ const chunkUpload = multer({
 router.use(authenticate);
 
 router.post('/initiate', ResumableUploadController.initiate);
+router.post('/direct/init', ResumableUploadController.initiateDirect);
+router.post('/direct/complete', ResumableUploadController.completeDirect);
 router.post('/:id/chunk', chunkUpload.single('chunk'), ResumableUploadController.uploadChunk);
 router.post('/:id/part', chunkUpload.single('file'), ResumableUploadController.uploadChunk);
 router.post('/:id/part-url', ResumableUploadController.getStatus); // AWS/S3 compatible mock/direct URL

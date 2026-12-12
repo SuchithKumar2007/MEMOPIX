@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, UserPlus, ShieldCheck, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { API_BASE } from '../services/api';
+import { getApiBase } from '../services/api';
 import { clientVault } from '../services/clientVault';
 
 interface GoogleSignInModalProps {
@@ -38,8 +38,8 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
   const handleSelectAccount = async (account: { name: string; email: string; avatar?: string }) => {
     setLoadingEmail(account.email);
     try {
-      // Direct call to backend to authenticate with Google account & 5 TB cloud provisioning
-      const res = await fetch(`${API_BASE}/auth/google/mock`, {
+      // Direct call to backend to authenticate with Google account & per-user quota provisioning
+      const res = await fetch(`${getApiBase()}/auth/google/mock`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -55,7 +55,7 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
       const json = await res.json();
       if (json.success && json.data?.token) {
         await loginWithToken(json.data.token);
-        success(`Signed in as ${account.name}! 5 TB Storage Ready.`);
+        success(`Signed in as ${account.name}!`);
         onClose();
         return;
       }
@@ -66,7 +66,7 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
       try {
         const fallback = clientVault.googleLogin(account.name, account.email, account.avatar);
         await loginWithToken(fallback.data.token);
-        success(`Signed in as ${account.name}! 5 TB Storage Ready.`);
+        success(`Signed in as ${account.name}!`);
         onClose();
       } catch {
         error(err?.message || 'Failed to sign in with Google');
@@ -159,7 +159,7 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
                           <Loader2 className="w-5 h-5 text-brand-500 animate-spin" />
                         ) : (
                           <span className="text-[11px] font-bold px-2.5 py-1 bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-400 rounded-full border border-brand-200 dark:border-brand-800">
-                            5 TB
+                            900 GB Cap
                           </span>
                         )}
                       </div>
@@ -218,7 +218,7 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
                   disabled={Boolean(loadingEmail)}
                   className="w-2/3 py-2.5 bg-brand-500 hover:bg-brand-600 active:scale-95 text-white text-xs font-bold rounded-xl shadow-lg shadow-brand-500/25 transition-all flex items-center justify-center gap-2"
                 >
-                  {loadingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Continue with 5 TB</span>}
+                  {loadingEmail ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Continue</span>}
                 </button>
               </div>
             </form>
@@ -227,7 +227,7 @@ export const GoogleSignInModal: React.FC<GoogleSignInModalProps> = ({ isOpen, on
           {/* Footer badge */}
           <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>5 TB Private Cloud Storage automatically activated</span>
+            <span>Up to 900 GB per-user quota (provider dependent)</span>
           </div>
         </div>
       </div>

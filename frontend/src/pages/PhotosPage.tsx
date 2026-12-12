@@ -194,7 +194,7 @@ export const PhotosPage: React.FC<PhotosPageProps> = ({
         <EmptyState
           icon={ImageIcon}
           title="Your memories start here."
-          description="Upload your first photo to begin organizing your 5 TB private gallery."
+          description="Upload your first photo to begin organizing your private gallery."
           actionText="Upload Memories"
           onAction={onOpenUpload}
         />

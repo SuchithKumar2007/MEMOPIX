@@ -3,8 +3,18 @@ import fs from 'fs';
 import crypto from 'crypto';
 import prisma from '../prisma.js';
 import { StorageService, getStorageRoot } from './storageService.js';
-import { StorageQuotaService, STORAGE_LIMIT_BYTES } from './storageQuotaService.js';
+import { StorageQuotaService } from './storageQuotaService.js';
 import { MediaService } from './mediaService.js';
+import { getActiveProviderId, getCloudProvider, isLocalStorageAllowedForUser } from './storageProviders/index.js';
+
+function categorizeMedia(mimeType: string, fileName: string): string {
+  const lowerName = fileName.toLowerCase();
+  if (mimeType.startsWith('image/') || /\.(jpe?g|png|gif|webp|svg|bmp|heic|heif|tiff?)$/i.test(lowerName)) return 'photo';
+  if (mimeType.startsWith('video/') || /\.(mp4|mov|webm|mkv|avi|wmv|3gp|flv|m4v)$/i.test(lowerName)) return 'video';
+  if (mimeType.startsWith('audio/') || /\.(mp3|wav|m4a|flac|aac|ogg|wma|opus)$/i.test(lowerName)) return 'audio';
+  if (mimeType.includes('pdf') || mimeType.includes('document') || mimeType.includes('text') || /\.(pdf|docx?|xlsx?|pptx?|txt|csv)$/i.test(lowerName)) return 'document';
+  return 'other';
+}
 
 const STORAGE_ROOT = getStorageRoot();
 const TEMP_UPLOADS_DIR = path.join(STORAGE_ROOT, 'temp', 'uploads');
@@ -26,7 +36,7 @@ export interface InitiateUploadParams {
 
 export class ResumableUploadService {
   /**
-   * Initiates or resumes an upload session with strict 5 TB quota & active reservations
+   * Initiates or resumes an upload session with strict per-user 900 GB quota & active reservations
    */
   static async initiateSession(userId: string, params: InitiateUploadParams) {
     const {
@@ -61,10 +71,7 @@ export class ResumableUploadService {
       }
     }
 
-    // 2. Storage Quota Check including Active Upload Reservations
-    const storageRecord = await StorageQuotaService.getOrCreateStorageRecord(userId);
-    
-    // Sum active session reservations for this user
+    // 2. Storage Quota Check including Active Upload Reservations (900 GB cap + connected provider space)
     const activeSessions = await prisma.uploadSession.findMany({
       where: {
         userId,
@@ -78,14 +85,12 @@ export class ResumableUploadService {
       reservedBytes += s.fileSize;
     }
 
-    const currentUsed = storageRecord.usedBytes;
-    const limit = storageRecord.limitBytes || STORAGE_LIMIT_BYTES;
-
-    if (currentUsed + reservedBytes + incomingSizeBigInt > limit) {
+    const quotaCheck = await StorageQuotaService.checkUploadAllowed(userId, incomingSizeBigInt, reservedBytes);
+    if (!quotaCheck.allowed) {
       const err: any = new Error(
-        `Storage quota exceeded. Your 5 TB limit cannot accommodate this upload (Used: ${currentUsed}, Reserved: ${reservedBytes}, Incoming: ${incomingSizeBigInt}).`
+        quotaCheck.message || 'Storage quota exceeded. You do not have enough available storage for this upload.'
       );
-      err.statusCode = 413;
+      err.statusCode = quotaCheck.reason === 'byos_required' ? 403 : 413;
       throw err;
     }
 
@@ -185,6 +190,15 @@ export class ResumableUploadService {
     if (session.status !== 'active') {
       const err: any = new Error(`Cannot upload to session with status "${session.status}".`);
       err.statusCode = 400;
+      throw err;
+    }
+
+    const localAllowed = await isLocalStorageAllowedForUser(userId);
+    if (!localAllowed) {
+      const err: any = new Error(
+        'Connect your own Google Drive in the Storage page before uploading. Local server storage is reserved for the account owner.'
+      );
+      err.statusCode = 403;
       throw err;
     }
 
@@ -304,6 +318,19 @@ export class ResumableUploadService {
       throw err;
     }
 
+    const localAllowed = await isLocalStorageAllowedForUser(userId);
+    if (!localAllowed) {
+      if (session.tempDir && fs.existsSync(session.tempDir)) {
+        fs.rm(session.tempDir, { recursive: true, force: true }, () => {});
+      }
+      await prisma.uploadSession.update({ where: { id: sessionId }, data: { status: 'aborted' } });
+      const err: any = new Error(
+        'Connect your own Google Drive in the Storage page before uploading. Local server storage is reserved for the account owner.'
+      );
+      err.statusCode = 403;
+      throw err;
+    }
+
     // Verify all parts exist
     const uploadedPartSet = new Set(session.parts.map(p => p.partNumber));
     const missingParts: number[] = [];
@@ -358,12 +385,7 @@ export class ResumableUploadService {
     const calculatedHash = hash.digest('hex');
 
     // Categorize media type
-    const lowerName = session.fileName.toLowerCase();
-    let category = 'other';
-    if (session.mimeType.startsWith('image/')) category = 'photo';
-    else if (session.mimeType.startsWith('video/') || lowerName.endsWith('.mp4') || lowerName.endsWith('.mov') || lowerName.endsWith('.webm') || lowerName.endsWith('.mkv')) category = 'video';
-    else if (session.mimeType.startsWith('audio/') || lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || lowerName.endsWith('.m4a') || lowerName.endsWith('.flac') || lowerName.endsWith('.aac')) category = 'audio';
-    else if (session.mimeType.includes('pdf') || session.mimeType.includes('document') || session.mimeType.includes('text') || lowerName.endsWith('.pdf') || lowerName.endsWith('.docx') || lowerName.endsWith('.txt')) category = 'document';
+    const category = categorizeMedia(session.mimeType, session.fileName);
 
     // Move to permanent storage & generate thumbnail
     const processed = await StorageService.saveMediaFile(
@@ -373,7 +395,7 @@ export class ResumableUploadService {
       session.mimeType
     );
 
-    // Create database Media record (metadata only — binary stays on 5 TB disk storage)
+    // Create database Media record (metadata only — binary stays in storage provider, keeping cloud DB tiny)
     const media = await prisma.media.create({
       data: {
         ownerId: userId,
@@ -487,5 +509,250 @@ export class ResumableUploadService {
       progress: Math.min(100, Math.round((s.parts.length / s.totalChunks) * 100)),
       createdAt: s.createdAt
     }));
+  }
+
+  /**
+   * Initiates a direct browser-to-cloud-provider upload session (e.g. Google Drive resumable URI)
+   * so file bytes do not pass through the MEMOPIX backend.
+   */
+  static async initiateDirectUpload(
+    userId: string,
+    params: InitiateUploadParams & { origin?: string }
+  ) {
+    const {
+      fileName,
+      fileSize,
+      mimeType,
+      fileHash,
+      folderId,
+      deviceInfo,
+      forceDuplicate = false,
+      origin
+    } = params;
+
+    const providerId = await getActiveProviderId(userId);
+    const provider = getCloudProvider(providerId);
+    if (!provider || !provider.supportsDirectUpload) {
+      const err: any = new Error('Direct cloud upload requires a connected cloud storage provider (e.g. Google Drive).');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const incomingSizeBigInt = BigInt(fileSize);
+
+    if (fileHash && !forceDuplicate) {
+      const existingMedia = await prisma.media.findFirst({
+        where: { ownerId: userId, fileHash, isDeleted: false }
+      });
+      if (existingMedia) {
+        return {
+          duplicateDetected: true,
+          message: 'This file already exists in your cloud storage.',
+          existingMedia: MediaService.enrichMediaWithUrls(existingMedia, userId)
+        };
+      }
+    }
+
+    const activeSessions = await prisma.uploadSession.findMany({
+      where: { userId, status: 'active' },
+      select: { fileSize: true }
+    });
+    let reservedBytes = BigInt(0);
+    for (const s of activeSessions) {
+      reservedBytes += s.fileSize;
+    }
+
+    const quotaCheck = await StorageQuotaService.checkUploadAllowed(userId, incomingSizeBigInt, reservedBytes);
+    if (!quotaCheck.allowed) {
+      const err: any = new Error(
+        quotaCheck.message || 'Storage quota exceeded. You do not have enough available storage for this upload.'
+      );
+      err.statusCode = quotaCheck.reason === 'byos_required' ? 403 : 413;
+      throw err;
+    }
+
+    const directInit = await provider.initiateDirectUpload({
+      userId,
+      fileName,
+      fileSize,
+      mimeType,
+      origin
+    });
+
+    const totalChunks = Math.max(1, Math.ceil(fileSize / directInit.chunkSize));
+    const sessionId = `dupl_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+
+    const session = await prisma.uploadSession.create({
+      data: {
+        id: sessionId,
+        userId,
+        fileName,
+        fileSize: incomingSizeBigInt,
+        mimeType,
+        fileHash: fileHash || null,
+        chunkSize: directInit.chunkSize,
+        totalChunks,
+        status: 'active',
+        storageProvider: directInit.provider,
+        directUploadUrl: directInit.uploadUrl,
+        tempDir: '',
+        folderId: folderId || null
+      }
+    });
+
+    await prisma.uploadActivity.create({
+      data: {
+        userId,
+        fileName,
+        fileSize: incomingSizeBigInt,
+        status: 'started',
+        deviceInfo: deviceInfo || `Direct Cloud Upload (${directInit.provider})`
+      }
+    });
+
+    return {
+      duplicateDetected: false,
+      directUpload: true,
+      provider: directInit.provider,
+      sessionId: session.id,
+      uploadUrl: directInit.uploadUrl,
+      method: directInit.method,
+      chunkSize: directInit.chunkSize,
+      totalChunks
+    };
+  }
+
+  /**
+   * Verifies a direct-to-provider upload in the connected cloud account, enforces final quota,
+   * and persists metadata + cloudFileId in Neon PostgreSQL.
+   */
+  static async completeDirectUpload(
+    userId: string,
+    sessionId: string,
+    cloudFileId: string,
+    thumbnailDataUrl?: string
+  ) {
+    const session = await prisma.uploadSession.findUnique({ where: { id: sessionId } });
+    if (!session || session.userId !== userId) {
+      const err: any = new Error('Upload session not found or forbidden.');
+      err.statusCode = !session ? 404 : 403;
+      throw err;
+    }
+    if (session.status !== 'active') {
+      const err: any = new Error(`Session is already ${session.status}.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    if (session.storageProvider === 'local') {
+      const err: any = new Error('Local storage sessions cannot be completed via direct upload.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const provider = getCloudProvider(session.storageProvider);
+    if (!provider) {
+      const err: any = new Error(`Unsupported direct upload provider: ${session.storageProvider}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const verified = await provider.verifyCompletedUpload(userId, cloudFileId);
+    const verifiedSize = BigInt(verified.fileSize || Number(session.fileSize));
+
+    // Final quota check before committing (excluding this session's own reservation)
+    const quotaCheck = await StorageQuotaService.checkUploadAllowed(userId, verifiedSize, BigInt(0));
+    if (!quotaCheck.allowed) {
+      // Clean up object from provider if final verified file exceeded remaining quota
+      await provider.deleteFile(userId, verified.cloudFileId).catch(() => {});
+      await prisma.uploadSession.update({ where: { id: sessionId }, data: { status: 'aborted' } });
+      const err: any = new Error(
+        quotaCheck.message || 'Upload exceeded your remaining storage quota and was rejected.'
+      );
+      err.statusCode = quotaCheck.reason === 'byos_required' ? 403 : 413;
+      throw err;
+    }
+
+    // Optional lightweight client thumbnail caching (keeps gallery fast without downloading full media)
+    let thumbnailPath: string | null = null;
+    if (thumbnailDataUrl && thumbnailDataUrl.startsWith('data:image/')) {
+      try {
+        const base64Part = thumbnailDataUrl.split(',')[1];
+        if (base64Part) {
+          const thumbBuf = Buffer.from(base64Part, 'base64');
+          if (thumbBuf.length > 0 && thumbBuf.length <= 250 * 1024) {
+            const userThumbDir = path.join(STORAGE_ROOT, 'thumbnails', userId);
+            if (!fs.existsSync(userThumbDir)) fs.mkdirSync(userThumbDir, { recursive: true });
+            const thumbName = `thumb_${Date.now()}_${verified.cloudFileId.replace(/[^a-zA-Z0-9_-]/g, '_')}.webp`;
+            const thumbFullPath = path.join(userThumbDir, thumbName);
+            await fs.promises.writeFile(thumbFullPath, thumbBuf);
+            thumbnailPath = path.relative(STORAGE_ROOT, thumbFullPath).replace(/\\/g, '/');
+          }
+        }
+      } catch (e) {
+        console.warn('[DirectUpload] Thumbnail save skipped:', e);
+      }
+    }
+
+    const conn = await prisma.cloudStorageConnection.findUnique({
+      where: { userId_provider: { userId, provider: session.storageProvider } },
+      select: { id: true }
+    });
+
+    const mimeType = session.mimeType || verified.mimeType;
+    const category = categorizeMedia(mimeType, session.fileName || verified.fileName);
+
+    const media = await prisma.media.create({
+      data: {
+        ownerId: userId,
+        folderId: session.folderId,
+        fileName: verified.fileName || session.fileName,
+        originalName: session.fileName || verified.fileName,
+        mimeType,
+        category,
+        fileSize: verifiedSize,
+        fileHash: session.fileHash || verified.fileHash || `${verified.cloudFileId}`,
+        storagePath: `gdrive://${verified.cloudFileId}`,
+        thumbnailPath,
+        storageProvider: session.storageProvider,
+        cloudFileId: verified.cloudFileId,
+        cloudFolderId: verified.cloudFolderId,
+        cloudConnectionId: conn?.id || null,
+        fileData: null,
+        width: null,
+        height: null,
+        duration: null,
+        takenAt: new Date()
+      }
+    });
+
+    await StorageQuotaService.updateUsage(userId, verifiedSize);
+
+    await prisma.uploadSession.update({
+      where: { id: sessionId },
+      data: {
+        status: 'completed',
+        cloudFileId: verified.cloudFileId
+      }
+    });
+
+    await prisma.uploadActivity.create({
+      data: {
+        userId,
+        fileName: session.fileName,
+        fileSize: verifiedSize,
+        status: 'completed',
+        deviceInfo: `Direct Cloud Upload (${session.storageProvider})`
+      }
+    });
+
+    // Refresh provider quota snapshot asynchronously
+    provider.getQuotaInfo(userId, true).catch(() => {});
+
+    return {
+      success: true,
+      message: 'Direct cloud upload verified and saved.',
+      media: MediaService.enrichMediaWithUrls(media, userId)
+    };
   }
 }

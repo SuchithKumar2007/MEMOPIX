@@ -24,6 +24,6 @@ services:
       - key: LOCAL_STORAGE_PATH
         value: ./storage_data
       - key: STORAGE_LIMIT_BYTES
-        value: "5000000000000"
+        value: "900000000000"
       - key: JWT_EXPIRES_IN
         value: 30d

@@ -79,7 +79,7 @@ export const ArchivePage: React.FC<ArchivePageProps> = ({
         <EmptyState
           icon={Archive}
           title="Archive is empty."
-          description="Archived photos and videos remain safely stored in your 5 TB quota and searchable, but won't clutter your main gallery."
+          description="Archived photos and videos remain safely stored in your quota and searchable, but won't clutter your main gallery."
         />
       ) : (
         <MediaGrid

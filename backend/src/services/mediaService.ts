@@ -6,6 +6,7 @@ import prisma from '../prisma.js';
 import { calculateBufferHash, calculateFileHash } from '../utils/hash.js';
 import { StorageQuotaService } from './storageQuotaService.js';
 import { StorageService } from './storageService.js';
+import { getCloudProvider } from './storageProviders/index.js';
 
 export interface MediaFilterOptions {
   view?: 'photos' | 'videos' | 'audio' | 'favorites' | 'archive' | 'trash' | 'all' | 'files' | 'documents';
@@ -19,12 +20,6 @@ export interface MediaFilterOptions {
   endDate?: string;
 }
 
-export const SUCHITH_FAMILY_IDS = [
-  '2899f01c-bfe0-4114-9850-7782ab86a6af', // suchith@2007.com
-  '3b0e7cf6-9a50-4dfe-ae3e-f8ff6ecd7e78', // suchith@gmail.com
-  '7e43e689-641d-4514-adec-372cc9f83ed3'  // suchith2007kumar@gmail.com
-];
-
 export const MEDIA_METADATA_SELECT = {
   id: true,
   ownerId: true,
@@ -37,6 +32,8 @@ export const MEDIA_METADATA_SELECT = {
   fileHash: true,
   storagePath: true,
   thumbnailPath: true,
+  storageProvider: true,
+  cloudFileId: true,
   width: true,
   height: true,
   duration: true,
@@ -51,9 +48,7 @@ export const MEDIA_METADATA_SELECT = {
 };
 
 export function isOwnerOrFamily(ownerId: string, userId: string): boolean {
-  if (ownerId === userId) return true;
-  if (SUCHITH_FAMILY_IDS.includes(ownerId) && SUCHITH_FAMILY_IDS.includes(userId)) return true;
-  return false;
+  return ownerId === userId;
 }
 
 export class MediaService {
@@ -114,16 +109,16 @@ export class MediaService {
       }
     }
 
-    // 2. Enforce 5 TB Storage Quota Check
+    // 2. Enforce Per-User 900 GB Storage Quota & Provider Check
     const quotaCheck = await StorageQuotaService.checkUploadAllowed(userId, file.size);
     if (!quotaCheck.allowed) {
       if (file.path && fs.existsSync(file.path)) {
         await fs.promises.unlink(file.path).catch(() => {});
       }
       const error: any = new Error(
-        "Storage limit reached. You don't have enough available storage for this upload."
+        quotaCheck.message || "Storage limit reached. You don't have enough available storage for this upload."
       );
-      error.statusCode = 413;
+      error.statusCode = quotaCheck.reason === 'byos_required' ? 403 : 413;
       throw error;
     }
 
@@ -136,7 +131,7 @@ export class MediaService {
       file.mimetype
     );
 
-    // 4. Save Media Metadata to PostgreSQL (physical file remains on 5 TB disk storage, keeping cloud DB tiny)
+    // 4. Save Media Metadata to PostgreSQL (binary stays in storage provider, keeping cloud DB tiny)
     const media = await prisma.media.create({
       data: {
         ownerId: userId,
@@ -196,7 +191,7 @@ export class MediaService {
     } = options;
 
     const where: any = {
-      ownerId: SUCHITH_FAMILY_IDS.includes(userId) ? { in: SUCHITH_FAMILY_IDS } : userId
+      ownerId: userId
     };
 
     if (folderId !== undefined) {
@@ -405,17 +400,14 @@ export class MediaService {
       throw error;
     }
 
-    // 1. Delete physical files
-    await StorageService.deleteFile(media.storagePath);
-    if (media.thumbnailPath) {
-      await StorageService.deleteFile(media.thumbnailPath);
-    }
+    // 1. Delete physical/cloud files
+    await StorageService.deleteMediaObjects(media);
 
     // 2. Remove DB record
     await prisma.media.delete({ where: { id: mediaId } });
 
-    // 3. Free up storage quota
-    await StorageQuotaService.updateUsage(userId, -Number(media.fileSize));
+    // 3. Free up storage quota for the actual owner
+    await StorageQuotaService.updateUsage(media.ownerId, -Number(media.fileSize));
 
     return { success: true, message: 'Media permanently deleted.' };
   }
@@ -424,23 +416,19 @@ export class MediaService {
    * Empty trash for user
    */
   static async emptyTrash(userId: string) {
-    const targetOwner = SUCHITH_FAMILY_IDS.includes(userId) ? { in: SUCHITH_FAMILY_IDS } : userId;
     const trashedMedia = await prisma.media.findMany({
-      where: { ownerId: targetOwner, isDeleted: true },
-      select: { id: true, storagePath: true, thumbnailPath: true, fileSize: true, ownerId: true }
+      where: { ownerId: userId, isDeleted: true },
+      select: { id: true, storagePath: true, thumbnailPath: true, storageProvider: true, cloudFileId: true, fileSize: true, ownerId: true }
     });
 
     let freedBytes = 0;
     for (const item of trashedMedia) {
-      await StorageService.deleteFile(item.storagePath);
-      if (item.thumbnailPath) {
-        await StorageService.deleteFile(item.thumbnailPath);
-      }
+      await StorageService.deleteMediaObjects(item);
       freedBytes += Number(item.fileSize);
     }
 
     await prisma.media.deleteMany({
-      where: { ownerId: targetOwner, isDeleted: true }
+      where: { ownerId: userId, isDeleted: true }
     });
 
     if (freedBytes > 0) {
@@ -465,16 +453,13 @@ export class MediaService {
         isDeleted: true,
         deletedAt: { lte: thirtyDaysAgo }
       },
-      select: { id: true, storagePath: true, thumbnailPath: true, fileSize: true, ownerId: true }
+      select: { id: true, storagePath: true, thumbnailPath: true, storageProvider: true, cloudFileId: true, fileSize: true, ownerId: true }
     });
 
     if (expiredItems.length === 0) return 0;
 
     for (const item of expiredItems) {
-      await StorageService.deleteFile(item.storagePath);
-      if (item.thumbnailPath) {
-        await StorageService.deleteFile(item.thumbnailPath);
-      }
+      await StorageService.deleteMediaObjects(item);
       await StorageQuotaService.updateUsage(item.ownerId, -Number(item.fileSize));
     }
 
@@ -497,13 +482,12 @@ export class MediaService {
     action: 'favorite' | 'unfavorite' | 'archive' | 'unarchive' | 'trash' | 'restore' | 'delete_permanent',
     mediaIds: string[]
   ) {
-    const targetOwner = SUCHITH_FAMILY_IDS.includes(userId) ? { in: SUCHITH_FAMILY_IDS } : userId;
     const items = await prisma.media.findMany({
       where: {
         id: { in: mediaIds },
-        ownerId: targetOwner
+        ownerId: userId
       },
-      select: { id: true, storagePath: true, thumbnailPath: true, fileSize: true, ownerId: true }
+      select: { id: true, storagePath: true, thumbnailPath: true, storageProvider: true, cloudFileId: true, fileSize: true, ownerId: true }
     });
 
     const validIds = items.map(i => i.id);
@@ -550,8 +534,7 @@ export class MediaService {
         break;
       case 'delete_permanent':
         for (const item of items) {
-          await StorageService.deleteFile(item.storagePath);
-          if (item.thumbnailPath) await StorageService.deleteFile(item.thumbnailPath);
+          await StorageService.deleteMediaObjects(item);
           await StorageQuotaService.updateUsage(item.ownerId, -Number(item.fileSize));
         }
         await prisma.media.deleteMany({
@@ -572,7 +555,7 @@ export class MediaService {
         id: { in: mediaIds },
         ownerId: userId
       },
-      select: { storagePath: true, originalName: true }
+      select: { storagePath: true, storageProvider: true, cloudFileId: true, originalName: true, ownerId: true }
     });
 
     if (items.length === 0) {
@@ -588,9 +571,19 @@ export class MediaService {
     archive.pipe(res);
 
     for (const item of items) {
-      const fullPath = StorageService.getAbsolutePath(item.storagePath);
-      if (fs.existsSync(fullPath)) {
-        archive.file(fullPath, { name: item.originalName });
+      if (item.storageProvider && item.storageProvider !== 'local' && item.cloudFileId) {
+        const provider = getCloudProvider(item.storageProvider);
+        if (provider?.getFileBuffer) {
+          try {
+            const buf = await provider.getFileBuffer(item.ownerId, item.cloudFileId);
+            archive.append(buf, { name: item.originalName });
+          } catch {}
+        }
+      } else {
+        const fullPath = StorageService.getAbsolutePath(item.storagePath);
+        if (fs.existsSync(fullPath)) {
+          archive.file(fullPath, { name: item.originalName });
+        }
       }
     }
 

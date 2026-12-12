@@ -91,6 +91,20 @@ export interface StorageStats {
   limitBytes: number;
   remainingBytes: number;
   percentageUsed: number;
+  memopixLimitBytes?: number;
+  memopixRemainingBytes?: number;
+  activeProvider?: 'local' | 'google_drive';
+  providerLabel?: string;
+  providerAccountEmail?: string | null;
+  providerVerified?: boolean;
+  providerTotalBytes?: number | null;
+  providerUsedBytes?: number | null;
+  providerRemainingBytes?: number | null;
+  hasFull900GB?: boolean;
+  localStorageAllowed?: boolean;
+  requiresByosConnection?: boolean;
+  supportsDirectUpload?: boolean;
+  quotaNotice?: string;
   photosBytes: number;
   videosBytes: number;
   audioBytes?: number;
@@ -102,6 +116,9 @@ export interface StorageStats {
   formattedUsed: string;
   formattedLimit: string;
   formattedRemaining: string;
+  formattedMemopixLimit?: string;
+  formattedProviderTotal?: string | null;
+  formattedProviderRemaining?: string | null;
 }
 
 export interface UploadQueueItem {

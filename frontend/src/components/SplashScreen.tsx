@@ -29,11 +29,11 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
       // If app is still loading after min duration, hold at 96% until MAX_SPLASH_TIMEOUT
       if (pct >= 96 && isLoading && elapsed < MAX_SPLASH_TIMEOUT) {
         pct = 96;
-        setStatusText('Connecting to 5 TB Private Vault...');
+        setStatusText('Connecting to MEMOPIX Private Vault...');
       } else if (pct < 25) {
         setStatusText('Initializing MEMOPIX Secure Core...');
       } else if (pct < 55) {
-        setStatusText('Mounting 5,000 GB High-Speed Storage Engine...');
+        setStatusText('Mounting Per-User Cloud Storage Engine...');
       } else if (pct < 85) {
         setStatusText('Preparing Photos, Unlimited Videos & Music Studio...');
       } else {
@@ -125,7 +125,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         <div className="space-y-2">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-r from-brand-500/10 via-cyan-500/10 to-purple-500/10 border border-cyan-400/30 text-[11px] font-bold text-cyan-300 backdrop-blur-md shadow-inner">
             <Sparkles className="w-3 h-3 text-cyan-400 animate-spin" style={{ animationDuration: '5s' }} />
-            <span>5 TB PRIVATE CLOUD</span>
+            <span>PRIVATE MEMORY CLOUD</span>
             <span className="w-1 h-1 rounded-full bg-cyan-400" />
             <span className="text-[10px] text-gray-400 font-mono">ENCRYPTED</span>
           </div>

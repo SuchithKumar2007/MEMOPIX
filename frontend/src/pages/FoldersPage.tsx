@@ -150,7 +150,7 @@ export const FoldersPage: React.FC<FoldersPageProps> = ({
               Cloud Files & Folders
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-              5 TB Storage
+              BYOS &amp; Local
             </span>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -237,7 +237,7 @@ export const FoldersPage: React.FC<FoldersPageProps> = ({
         <EmptyState
           icon={FolderIcon}
           title={currentFolder ? `Folder "${currentFolder.name}" is empty` : 'No files or folders yet'}
-          description="Upload files or create subfolders to start organizing your 5 TB private cloud."
+          description="Upload files or create subfolders to start organizing your private cloud."
           actionText="Upload Files Here"
           onAction={() => onOpenUpload(currentFolder?.id || null)}
         />

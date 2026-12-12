@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Plus, HardDrive, Moon, Sun, Menu } from 'lucide-react';
+import { Search, Plus, HardDrive, Cloud, Moon, Sun, Menu } from 'lucide-react';
 import { ProfileMenu } from './ProfileMenu';
 import { InstallAppButton } from './InstallAppButton';
 import { useAuth } from '../context/AuthContext';
@@ -62,16 +62,32 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Action Controls */}
       <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
-        {/* Quick 5 TB Quota Pill (desktop) */}
+        {/* Quick Quota Pill (desktop) */}
         <div
           onClick={() => onNavigate('storage')}
-          className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-gray-100 dark:bg-[#1A2234] border border-gray-200 dark:border-[#26334D] rounded-xl cursor-pointer hover:border-brand-500 transition-colors text-xs font-semibold"
+          className={`hidden lg:flex items-center gap-2 px-3 py-1.5 border rounded-xl cursor-pointer transition-colors text-xs font-semibold ${
+            storage?.requiresByosConnection
+              ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800/70 hover:border-amber-500'
+              : 'bg-gray-100 dark:bg-[#1A2234] border-gray-200 dark:border-[#26334D] hover:border-brand-500'
+          }`}
         >
-          <HardDrive className="w-3.5 h-3.5 text-brand-500" />
-          <span className="text-gray-600 dark:text-gray-300">
-            {storage?.formattedUsed || '0 B'}
-          </span>
-          <span className="text-gray-400">/ 5 TB</span>
+          {storage?.requiresByosConnection ? (
+            <>
+              <Cloud className="w-3.5 h-3.5 text-amber-500" />
+              <span className="text-amber-700 dark:text-amber-300">Connect Cloud</span>
+              <span className="text-amber-600/80 dark:text-amber-400/80">• 0 B</span>
+            </>
+          ) : (
+            <>
+              <HardDrive className="w-3.5 h-3.5 text-brand-500" />
+              <span className="text-gray-600 dark:text-gray-300">
+                {storage?.formattedUsed || '0 B'}
+              </span>
+              <span className="text-gray-400">
+                / {storage?.providerVerified ? storage?.formattedLimit : `${storage?.formattedMemopixLimit || '900 GB'} Cap`}
+              </span>
+            </>
+          )}
         </div>
 
         {/* Install Native App (PWA) Button */}

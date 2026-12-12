@@ -21,21 +21,47 @@ model User {
   albums              Album[]
   folders             Folder[]
   playlists           Playlist[]
-  uploadSessions      UploadSession[]
-  uploadActivities    UploadActivity[]
-  shareLinks          ShareLink[]
-  storageUsage        StorageUsage?
-  passwordResetTokens PasswordResetToken[]
+  uploadSessions         UploadSession[]
+  uploadActivities       UploadActivity[]
+  shareLinks             ShareLink[]
+  storageUsage           StorageUsage?
+  cloudConnections       CloudStorageConnection[]
+  passwordResetTokens    PasswordResetToken[]
 }
 
 model StorageUsage {
   id          String   @id @default(uuid())
   userId      String   @unique
   usedBytes   BigInt   @default(0)
-  limitBytes  BigInt   @default(5000000000000) // 5 TB = 5,000,000,000,000 bytes
+  limitBytes  BigInt   @default(900000000000) // 900 GB = 900,000,000,000 bytes
   updatedAt   DateTime @updatedAt
 
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CloudStorageConnection {
+  id                     String    @id @default(uuid())
+  userId                 String
+  provider               String    // 'google_drive' (extensible for other OAuth BYOS providers)
+  providerAccountId      String?
+  providerEmail          String?
+  appFolderId            String?
+  accessTokenEnc         String
+  refreshTokenEnc        String?
+  tokenExpiresAt         DateTime?
+  scope                  String?
+  providerTotalBytes     BigInt?
+  providerUsedBytes      BigInt?
+  providerRemainingBytes BigInt?
+  quotaSyncedAt          DateTime?
+  isActive               Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, provider])
+  @@index([userId, isActive])
 }
 
 model Folder {
@@ -66,9 +92,13 @@ model Media {
   category      String?         // photo, video, audio, document, other
   fileSize      BigInt
   fileHash      String          // SHA-256 for duplicate detection
-  storagePath   String
-  thumbnailPath String?
-  fileData      Bytes?
+  storagePath       String
+  thumbnailPath     String?
+  storageProvider   String          @default("local") // 'local' | 'google_drive'
+  cloudFileId       String?
+  cloudFolderId     String?
+  cloudConnectionId String?
+  fileData          Bytes?
   width         Int?
   height        Int?
   duration      Float?          // Video or audio duration in seconds
@@ -91,6 +121,7 @@ model Media {
   @@index([folderId])
   @@index([ownerId, isDeleted, isArchived])
   @@index([ownerId, isFavorite])
+  @@index([ownerId, storageProvider])
   @@index([fileHash])
   @@index([createdAt])
 }
@@ -164,8 +195,11 @@ model UploadSession {
   fileHash    String?
   chunkSize   Int          @default(5242880) // 5 MB default chunk size
   totalChunks Int
-  status      String       @default("active") // active, completed, aborted
-  tempDir     String
+  status          String       @default("active") // active, completed, aborted
+  storageProvider String       @default("local")
+  directUploadUrl String?
+  cloudFileId     String?
+  tempDir         String
   folderId    String?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt

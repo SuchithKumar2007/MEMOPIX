@@ -25,6 +25,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { resumableUploader } from '../services/resumableUploader';
+import { useAuth } from '../context/AuthContext';
 import { UploadQueueItem } from '../types';
 import { formatBytes } from '../utils/formatters';
 
@@ -33,14 +34,18 @@ interface UploadModalProps {
   onClose: () => void;
   onUploadComplete: () => void;
   folderId?: string | null;
+  onGoToStorage?: () => void;
 }
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   isOpen,
   onClose,
   onUploadComplete,
-  folderId
+  folderId,
+  onGoToStorage
 }) => {
+  const { storage } = useAuth();
+  const requiresByos = Boolean(storage?.requiresByosConnection);
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -81,6 +86,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   // Handle files selection
   const handleFilesAdded = (files: FileList | File[]) => {
+    if (requiresByos) return;
     const fileArray = Array.from(files);
     if (fileArray.length > 0) {
       resumableUploader.addFiles(fileArray, folderId);
@@ -88,13 +94,24 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   };
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    disabled: requiresByos,
     onDrop: (acceptedFiles) => {
+      if (requiresByos) return;
       if (acceptedFiles.length > 0) {
         resumableUploader.addFiles(acceptedFiles, folderId);
       }
     },
-    noClick: false
+    noClick: requiresByos
   });
+
+  const handleGoToStorage = () => {
+    onClose();
+    if (onGoToStorage) {
+      onGoToStorage();
+    } else {
+      window.location.assign('/storage');
+    }
+  };
 
   // Re-select file handler when browser session lost file handle
   const handleReselectClick = (id: string) => {
@@ -211,8 +228,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <div>
               <h3 className="font-bold text-base text-gray-900 dark:text-white flex items-center gap-2">
                 Resumable Cloud Upload
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300">
-                  5 TB Quota
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  requiresByos
+                    ? 'bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300'
+                    : 'bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300'
+                }`}>
+                  {requiresByos
+                    ? 'Connect Cloud Required'
+                    : storage?.hasFull900GB
+                      ? '900 GB Quota'
+                      : 'Up to 900 GB Cap'}
                 </span>
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -231,25 +256,61 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {requiresByos && (
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="p-2 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 flex-shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    Cloud Storage Not Connected (0 B available)
+                  </h4>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                    You must connect your own Google Drive on the Storage page before uploading. Local server storage is reserved for the account owner.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleGoToStorage}
+                className="flex-shrink-0 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all"
+              >
+                Go to Storage
+              </button>
+            </div>
+          )}
+
           {/* 1. Drag & Drop Zone (Desktop & General) */}
           <div
             {...getRootProps()}
-            className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all ${
-              isDragActive
-                ? 'border-purple-500 bg-purple-50/50 dark:bg-purple-950/20 scale-[0.99]'
-                : 'border-gray-200 dark:border-gray-700/80 hover:border-purple-400 dark:hover:border-purple-600 bg-gray-50/50 dark:bg-[#161D2B]/40'
+            aria-disabled={requiresByos}
+            className={`border-2 border-dashed rounded-2xl p-6 text-center transition-all ${
+              requiresByos
+                ? 'border-gray-200 dark:border-gray-800 bg-gray-100/60 dark:bg-[#161D2B]/30 opacity-50 cursor-not-allowed'
+                : isDragActive
+                  ? 'border-purple-500 bg-purple-50/50 dark:bg-purple-950/20 scale-[0.99] cursor-pointer'
+                  : 'border-gray-200 dark:border-gray-700/80 hover:border-purple-400 dark:hover:border-purple-600 bg-gray-50/50 dark:bg-[#161D2B]/40 cursor-pointer'
             }`}
           >
-            <input {...getInputProps()} />
+            <input {...getInputProps()} disabled={requiresByos} />
             <div className="flex flex-col items-center gap-2">
               <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-500/20 to-indigo-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <UploadCloud className="w-6 h-6 animate-bounce" />
+                <UploadCloud className={`w-6 h-6 ${requiresByos ? '' : 'animate-bounce'}`} />
               </div>
               <p className="font-bold text-sm text-gray-800 dark:text-gray-200">
-                Drag & drop files or videos here, or <span className="text-purple-600 dark:text-purple-400 underline">browse</span>
+                {requiresByos ? (
+                  'Uploads disabled until Google Drive is connected'
+                ) : (
+                  <>
+                    Drag &amp; drop files or videos here, or <span className="text-purple-600 dark:text-purple-400 underline">browse</span>
+                  </>
+                )}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Supports unlimited video size, photos, MP3 audio and documents
+                {requiresByos
+                  ? 'Connect your own Google Drive on the Storage page to enable uploads'
+                  : 'Supports unlimited video size, photos, MP3 audio and documents'}
               </p>
             </div>
           </div>
@@ -262,50 +323,54 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
-                onClick={() => photoLibraryInputRef.current?.click()}
-                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left"
+                disabled={requiresByos}
+                onClick={() => !requiresByos && photoLibraryInputRef.current?.click()}
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:bg-white dark:disabled:hover:border-gray-800 dark:disabled:hover:bg-[#161D2B]"
               >
                 <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                   <FileImage className="w-4 h-4" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-gray-800 dark:text-gray-200">Photo Library</p>
-                  <p className="text-[10px] text-gray-400">Images & Photos</p>
+                  <p className="text-[10px] text-gray-400">Images &amp; Photos</p>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => videoInputRef.current?.click()}
-                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left"
+                disabled={requiresByos}
+                onClick={() => !requiresByos && videoInputRef.current?.click()}
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:bg-white dark:disabled:hover:border-gray-800 dark:disabled:hover:bg-[#161D2B]"
               >
                 <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
                   <Video className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200">Videos & Movies</p>
+                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200">Videos &amp; Movies</p>
                   <p className="text-[10px] text-gray-400">MP4 / Large Video</p>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => audioInputRef.current?.click()}
-                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left"
+                disabled={requiresByos}
+                onClick={() => !requiresByos && audioInputRef.current?.click()}
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:bg-white dark:disabled:hover:border-gray-800 dark:disabled:hover:bg-[#161D2B]"
               >
                 <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
                   <Music className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200">Music & Audio</p>
+                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200">Music &amp; Audio</p>
                   <p className="text-[10px] text-gray-400">MP3 / WAV Songs</p>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => folderInputRef.current?.click()}
-                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left"
+                disabled={requiresByos}
+                onClick={() => !requiresByos && folderInputRef.current?.click()}
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-[#161D2B] hover:border-purple-500 hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-all text-left disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-200 disabled:hover:bg-white dark:disabled:hover:border-gray-800 dark:disabled:hover:bg-[#161D2B]"
               >
                 <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
                   <FolderUp className="w-4 h-4" />
@@ -454,12 +519,20 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-gray-100 dark:border-[#26334D] bg-gray-50/50 dark:bg-[#161D2B]/50 flex items-center justify-between">
           <div className="text-xs text-gray-500 dark:text-gray-400">
-            {activeCount > 0 ? (
+            {requiresByos ? (
+              <span className="font-semibold text-amber-600 dark:text-amber-400">
+                Connect Google Drive on the Storage page to enable uploads
+              </span>
+            ) : activeCount > 0 ? (
               <span className="font-semibold text-purple-600 dark:text-purple-400">
                 {activeCount} upload{activeCount > 1 ? 's' : ''} in progress...
               </span>
             ) : (
-              <span>Ready for uploads • 5 TB Storage</span>
+              <span>
+                {storage?.activeProvider === 'google_drive'
+                  ? 'Ready for uploads • Direct Google Drive Storage'
+                  : 'Ready for uploads • Direct Cloud & Local Storage'}
+              </span>
             )}
           </div>
 

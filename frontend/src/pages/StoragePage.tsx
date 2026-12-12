@@ -12,7 +12,7 @@ export const StoragePage: React.FC = () => {
           Storage Dashboard
         </h1>
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          5 TB (5,000,000,000,000 bytes) private storage quota breakdown and usage metrics
+          Per-user storage quota (up to {storage?.formattedMemopixLimit || '900 GB'} max) & connected cloud provider usage
         </p>
       </div>
 

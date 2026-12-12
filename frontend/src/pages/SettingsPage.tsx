@@ -86,7 +86,7 @@ export const SettingsPage: React.FC = () => {
     setCustomBackendInput('');
     setActiveServerUrl(getApiBase());
     checkActiveBackend();
-    success('Reset to default Render production backend.');
+    success('Reset to default production backend.');
   };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
@@ -399,7 +399,7 @@ export const SettingsPage: React.FC = () => {
                   type="button"
                   onClick={handleResetBackend}
                   className="px-3 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-gray-600 dark:text-gray-300 rounded-xl text-xs font-bold transition-all"
-                  title="Reset to default Render backend"
+                  title="Reset to default backend"
                 >
                   Reset
                 </button>

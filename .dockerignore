@@ -1,0 +1,16 @@
+.git
+node_modules
+backend/node_modules
+backend/dist
+backend/storage_data
+backend/.env
+frontend
+storage_data
+DESIGN
+*.apk
+*.exe
+*.log
+*.bat
+*.vbs
+*.lnk
+tunnel_url.txt

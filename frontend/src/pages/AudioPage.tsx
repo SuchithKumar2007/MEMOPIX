@@ -380,7 +380,7 @@ export const AudioPage: React.FC<AudioPageProps> = ({
               Music &amp; Audio Player
             </h2>
             <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-              5 TB Cloud
+              Private Cloud
             </span>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
@@ -486,7 +486,7 @@ export const AudioPage: React.FC<AudioPageProps> = ({
             description={
               searchQuery
                 ? `No audio files matching "${searchQuery}"`
-                : 'Upload your MP3, WAV, FLAC, and AAC songs to your 5 TB private cloud.'
+                : 'Upload your MP3, WAV, FLAC, and AAC songs to your private cloud.'
             }
             actionText="Upload Audio Track"
             onAction={onOpenUpload}

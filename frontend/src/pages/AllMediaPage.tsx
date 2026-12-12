@@ -155,7 +155,7 @@ export const AllMediaPage: React.FC<AllMediaPageProps> = ({
               All Files
             </h2>
             <span className="text-[10px] font-bold uppercase tracking-wider bg-brand-100 dark:bg-brand-950/80 text-brand-700 dark:text-brand-300 px-1.5 py-0.5 rounded-full">
-              5 TB
+              900 GB Cap
             </span>
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
@@ -220,7 +220,7 @@ export const AllMediaPage: React.FC<AllMediaPageProps> = ({
           description={
             searchQuery
               ? `No files matching "${searchQuery}"`
-              : 'Upload photos, videos, audio and documents to your 5 TB private cloud.'
+              : 'Upload photos, videos, audio and documents to your private cloud.'
           }
           actionText="Upload Files"
           onAction={onOpenUpload}

@@ -190,7 +190,7 @@ export const MusicPlayerProvider: React.FC<{ children: React.ReactNode }> = ({ c
     navigator.mediaSession.metadata = new MediaMetadata({
       title: trackTitle,
       artist: 'MEMOPIX Cloud',
-      album: '5 TB Private Music',
+      album: 'MEMOPIX Private Music',
       artwork: [
         {
           src: currentTrack.thumbnailUrl || '/icon-192.png',

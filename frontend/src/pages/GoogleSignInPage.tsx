@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { API_BASE } from '../services/api';
+import { getApiBase } from '../services/api';
 import { clientVault } from '../services/clientVault';
 
 interface GoogleSignInPageProps {
@@ -42,7 +42,7 @@ export const GoogleSignInPage: React.FC<GoogleSignInPageProps> = ({ onBack }) =>
     setIsLoading(true);
 
     try {
-      const res = await fetch(`${API_BASE}/auth/google/mock`, {
+      const res = await fetch(`${getApiBase()}/auth/google/mock`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -59,7 +59,7 @@ export const GoogleSignInPage: React.FC<GoogleSignInPageProps> = ({ onBack }) =>
       const json = await res.json();
       if (json.success && json.data?.token) {
         await loginWithToken(json.data.token);
-        success(`Welcome, ${name}! Your 5 TB MEMOPIX Cloud is ready.`);
+        success(`Welcome, ${name}! Your MEMOPIX Cloud is ready.`);
         return;
       }
 
@@ -69,7 +69,7 @@ export const GoogleSignInPage: React.FC<GoogleSignInPageProps> = ({ onBack }) =>
       try {
         const fallback = clientVault.googleLogin(name, email);
         await loginWithToken(fallback.data.token);
-        success(`Welcome, ${name}! Your 5 TB MEMOPIX Cloud is ready.`);
+        success(`Welcome, ${name}! Your MEMOPIX Cloud is ready.`);
       } catch {
         setErrorMessage(err?.message || 'Failed to sign in. Please try again.');
       }

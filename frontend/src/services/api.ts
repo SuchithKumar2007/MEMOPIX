@@ -66,6 +66,10 @@ export const getApiBase = (): string => {
  */
 export const discoverBackend = async (): Promise<void> => {
   try {
+    // Skip local IP probing when a production backend URL (e.g. Koyeb) is configured at build time
+    const configuredBackend = import.meta.env.VITE_API_URL || import.meta.env.VITE_BACKEND_URL;
+    if (configuredBackend && configuredBackend.trim()) return;
+
     const isNativeApp =
       typeof window !== 'undefined' && (
         window.location.protocol === 'capacitor:' ||
@@ -297,6 +301,30 @@ export const uploadApi = {
 
   listPending: async () => {
     const res = await api.get('/uploads/pending');
+    return res.data;
+  },
+
+  initDirect: async (params: {
+    fileName: string;
+    fileSize: number;
+    mimeType: string;
+    fileHash?: string;
+    folderId?: string | null;
+    deviceInfo?: string;
+    forceDuplicate?: boolean;
+  }) => {
+    const res = await api.post('/uploads/direct/init', params);
+    return res.data;
+  },
+
+  completeDirect: async (params: {
+    sessionId: string;
+    cloudFileId: string;
+    thumbnailDataUrl?: string;
+  }) => {
+    const res = await api.post('/uploads/direct/complete', params, {
+      timeout: 60000
+    });
     return res.data;
   }
 };
@@ -630,14 +658,28 @@ export const shareApi = {
   }
 };
 
-// Storage APIs (Always 5 TB Enforced Quota)
+// Storage & BYOS Provider APIs (Max 900 GB per user)
 export const storageApi = {
-  getUsage: async () => {
-    const res = await api.get('/storage/usage');
+  getUsage: async (refresh = false) => {
+    const res = await api.get('/storage/usage', { params: refresh ? { refresh: '1' } : {} });
     return res.data;
   },
   recalculate: async () => {
     const res = await api.post('/storage/recalculate');
+    return res.data;
+  },
+  getProviders: async (refresh = false) => {
+    const res = await api.get('/storage/providers', { params: refresh ? { refresh: '1' } : {} });
+    return res.data;
+  },
+  connectGoogleDrive: async (returnUrl?: string) => {
+    const res = await api.post('/storage/providers/google-drive/connect', {
+      returnUrl: returnUrl || (typeof window !== 'undefined' ? window.location.origin : undefined)
+    });
+    return res.data;
+  },
+  disconnectGoogleDrive: async () => {
+    const res = await api.delete('/storage/providers/google-drive');
     return res.data;
   }
 };

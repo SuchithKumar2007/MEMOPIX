@@ -162,7 +162,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               MP3 Audio
             </span>
             <span className="text-xs text-gray-400 font-medium">
-              5 TB Cloud
+              MEMOPIX Cloud
             </span>
           </div>
 
@@ -240,7 +240,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             </div>
             <div className="flex justify-between text-gray-400">
               <span>Storage Quota:</span>
-              <span className="text-brand-400 font-semibold">5 TB Dedicated Private Cloud</span>
+              <span className="text-brand-400 font-semibold">Up to 900 GB Per-User Cloud</span>
             </div>
           </div>
         )}

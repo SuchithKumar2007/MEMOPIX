@@ -133,7 +133,7 @@ export const InstallAppButton: React.FC = () => {
               <span className="flex items-center gap-1 text-emerald-400">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Fullscreen standalone mode
               </span>
-              <span>5 TB Private Cloud</span>
+              <span>MEMOPIX Private Cloud</span>
             </div>
 
           </div>

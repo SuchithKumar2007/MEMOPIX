@@ -133,7 +133,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           </h1>
 
           <p className="text-xs text-gray-400">
-            Sign in to access your 5 TB private memory cloud
+            Sign in to access your private memory cloud (up to 900 GB cap)
           </p>
 
           {/* Connection status pill */}

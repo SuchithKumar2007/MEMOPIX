@@ -2,8 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { AuthenticatedRequest } from '../middleware/auth.js';
-import { MediaService, isOwnerOrFamily, SUCHITH_FAMILY_IDS } from '../services/mediaService.js';
+import { MediaService, isOwnerOrFamily } from '../services/mediaService.js';
 import { StorageService } from '../services/storageService.js';
+import { getCloudProvider } from '../services/storageProviders/index.js';
 import { verifySignedMediaToken } from '../utils/token.js';
 import { bulkActionSchema } from '../validators/mediaValidators.js';
 import prisma from '../prisma.js';
@@ -277,6 +278,20 @@ export class MediaController {
         return;
       }
 
+      if (media.storageProvider && media.storageProvider !== 'local' && media.cloudFileId) {
+        const provider = getCloudProvider(media.storageProvider);
+        if (!provider) {
+          res.status(502).json({ success: false, message: `Unsupported storage provider: ${media.storageProvider}` });
+          return;
+        }
+        await provider.streamFile(media.ownerId, media.cloudFileId, req, res, {
+          mimeType: media.mimeType,
+          originalName: media.originalName,
+          download: true
+        });
+        return;
+      }
+
       const fullPath = StorageService.getAbsolutePath(media.storagePath);
       if (!fs.existsSync(fullPath)) {
         if (media.fileData && media.fileData.length > 0) {
@@ -325,6 +340,20 @@ export class MediaController {
       const media = await prisma.media.findUnique({ where: { id: verified.mediaId } });
       if (!media || !isOwnerOrFamily(media.ownerId, verified.userId)) {
         res.status(403).send('Forbidden: Media access denied.');
+        return;
+      }
+
+      if (media.storageProvider && media.storageProvider !== 'local' && media.cloudFileId) {
+        const provider = getCloudProvider(media.storageProvider);
+        if (!provider) {
+          res.status(502).send('Unsupported storage provider.');
+          return;
+        }
+        await provider.streamFile(media.ownerId, media.cloudFileId, req, res, {
+          mimeType: media.mimeType,
+          originalName: media.originalName,
+          download: req.query.download === '1' || req.query.download === 'true'
+        });
         return;
       }
 
@@ -460,6 +489,34 @@ export class MediaController {
       const isVideo = media.category === 'video' || (media.mimeType && media.mimeType.startsWith('video/')) || lowerName.endsWith('.mp4') || lowerName.endsWith('.mov') || lowerName.endsWith('.webm');
       const isAudio = media.category === 'audio' || (media.mimeType && media.mimeType.startsWith('audio/')) || lowerName.endsWith('.mp3') || lowerName.endsWith('.wav') || lowerName.endsWith('.m4a');
       const isDoc = media.category === 'document' || lowerName.endsWith('.pdf') || lowerName.endsWith('.docx') || lowerName.endsWith('.txt');
+
+      // Cloud-stored media: serve cached local WebP thumbnail if available, else Drive thumbnail, else stream image or fallback SVG
+      if (media.storageProvider && media.storageProvider !== 'local' && media.cloudFileId) {
+        if (media.thumbnailPath) {
+          const cachedThumbPath = StorageService.getAbsolutePath(media.thumbnailPath);
+          if (fs.existsSync(cachedThumbPath)) {
+            res.setHeader('Content-Type', 'image/webp');
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+            fs.createReadStream(cachedThumbPath).pipe(res);
+            return;
+          }
+        }
+        const provider = getCloudProvider(media.storageProvider);
+        if (provider?.streamThumbnail) {
+          const served = await provider.streamThumbnail(media.ownerId, media.cloudFileId, res);
+          if (served) return;
+        }
+        if (!isVideo && !isAudio && !isDoc && provider) {
+          await provider.streamFile(media.ownerId, media.cloudFileId, req, res, { mimeType: media.mimeType });
+          return;
+        }
+        const category = isVideo ? 'video' : isAudio ? 'audio' : isDoc ? 'document' : 'photo';
+        const svg = generateFallbackThumbnailSvg(media.originalName, category);
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(svg);
+        return;
+      }
 
       const relativePath = media.thumbnailPath || media.storagePath;
       const filePath = StorageService.getAbsolutePath(relativePath);
